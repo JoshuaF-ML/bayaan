@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bayaan – voice-first complaint recorder</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Bayaan <span class="deva">बयान</span></h1>
+      <p class="tag">Speak your complaint. The app listens, sorts it into fields, reads it back, and an officer confirms.</p>
+    </div>
+    <p class="demo-note" role="note">Demo, not a real police record. The app saves nothing, but your browser's speech features may send audio or text to an online service.</p>
+  </header>
+
+  <main class="grid">
+    <!-- 1. conversation -->
+    <section class="card" id="talk" aria-labelledby="talk-h">
+      <h2 id="talk-h">1 · Conversation</h2>
+
+      <div class="row">
+        <label for="lang">Language</label>
+        <select id="lang">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">हिन्दी (Hindi)</option>
+          <option value="ta-IN">தமிழ் (Tamil)</option>
+          <option value="te-IN">తెలుగు (Telugu)</option>
+          <option value="bn-IN">বাংলা (Bengali)</option>
+          <option value="mr-IN">मराठी (Marathi)</option>
+          <option value="gu-IN">ગુજરાતી (Gujarati)</option>
+          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+          <option value="ml-IN">മലയാളം (Malayalam)</option>
+          <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+        </select>
+        <label class="check"><input type="checkbox" id="voiceOut" checked> App speaks</label>
+      </div>
+      <p class="hint" id="langHint"></p>
+
+      <div class="row buttons">
+        <button id="startBtn" class="primary">Start</button>
+        <button id="demoBtn">Play demo conversation</button>
+        <button id="finishBtn" class="primary" hidden>Finish</button>
+        <button id="resetBtn" class="ghost">Reset</button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite">Press Start, then speak when the app asks.</div>
+      <div id="live" class="live" aria-hidden="true"></div>
+      <div id="log" class="log" aria-live="polite"></div>
+
+      <form id="typeForm" class="type">
+        <label for="typeBox" class="sr">Type instead</label>
+        <input id="typeBox" type="text" placeholder="Or type your answer here" autocomplete="off">
+        <button type="submit">Send</button>
+        <button type="button" id="micAgain" class="ghost" hidden>Speak again</button>
+      </form>
+    </section>
+
+    <!-- 2. fields -->
+    <section class="card" id="fieldsCard" aria-labelledby="fields-h">
+      <h2 id="fields-h">2 · Fields</h2>
+      <ul class="legend">
+        <li><span class="dot ok"></span>Confirmed by complainant</li>
+        <li><span class="dot check"></span>Heard, not yet confirmed</li>
+        <li><span class="dot missing"></span>Still needed</li>
+      </ul>
+      <div id="fields"></div>
+      <p class="hint">Every field can be edited by the officer. The app only suggests a kind of incident. It never chooses legal sections.</p>
+    </section>
+
+    <!-- 3. report -->
+    <section class="card" id="reportCard" aria-labelledby="report-h">
+      <h2 id="report-h">3 · Report for the officer</h2>
+      <article id="report" class="paper"></article>
+      <div class="row buttons">
+        <input id="officerName" type="text" placeholder="Officer name" autocomplete="off">
+        <button id="confirmBtn" class="primary" disabled>Officer confirms</button>
+        <button id="printBtn" class="ghost">Print</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    No keys needed. Speech uses your browser's built-in recognition (Chrome or Edge work best; the microphone needs
+    <code>localhost</code> or https). Without a microphone you can type or play the demo.
+  </footer>
+
+  <script src="extract.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
