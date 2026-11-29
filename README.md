@@ -25,23 +25,26 @@ Without Docker: `node server.js` (Node 18 or newer, no packages to install).
 ## Try it in 30 seconds
 
 1. Click **Play demo conversation**. A scripted complainant (mixed Hindi-English) answers the app.
-   It needs no microphone. Watch the fields turn from red to amber to green, the spoken correction
-   ("Yes, but it was a black bike" becomes "Updated: Vehicle — black bike"), and the report on the right.
-2. Or click **Start** and speak. Chrome or Edge on `localhost` give you the real microphone flow.
-   If your browser has no speech recognition, type your answers in the box instead.
+   It needs no microphone. Watch the details fill in, the spoken correction ("Yes, but it was a
+   black bike" becomes "Updated: Vehicle — black bike"), and then the officer review screen.
+2. Or click **Start complaint** and speak. Chrome or Edge on `localhost` give you the real
+   microphone flow. If your browser has no speech recognition, type your answers instead.
 
 ## The voice flow
 
-1. Pick a language and press Start.
+The screen shows one stage at a time: **Statement**, **Check**, then **Officer review**.
+
+1. Pick a language and press Start complaint.
 2. The app asks: "Please tell me what happened, in your own words."
 3. The complainant speaks. The live transcript appears and the audio is kept.
 4. The words are sorted into fields. Names, numbers, dates and places are kept exactly as spoken
    and are never guessed.
 5. For each missing field the app asks one spoken question ("What time did this happen?"),
    ending with a contact phone number.
-6. The app reads everything back. The complainant says "yes" or corrects one thing by voice.
-   Fields turn green only after a clear yes. Otherwise they stay amber for the officer to check.
-7. The officer reviews the one-page report, edits any field, and confirms. An edit made after
+6. The app reads everything back. The complainant says "yes" or corrects one thing by voice, or
+   presses the large Yes or Change button. Details turn green only after a clear yes. Otherwise
+   they stay amber for the officer to check.
+7. The officer reviews the draft, edits any detail, confirms and prints. An edit made after
    confirming removes the confirmation, so the officer confirms again.
 
 If the app did not hear something clearly, the field stays amber ("not confirmed") and it asks again.
@@ -59,7 +62,8 @@ If the complainant only says "I do not know", the field is marked "Not provided"
   everything.
 - It cannot promise that speech stays on the computer. The browser's speech recognition and spoken
   voices may send audio or text to an online service. Do not enter real complaint details. Typing
-  with **App speaks** switched off does not use those speech features.
+  with **Read the questions aloud** switched off does not use those speech features.
+- The shield on screen is the app's own mark. Bayaan is not connected to any police force.
 
 ## What it depends on
 
@@ -76,7 +80,7 @@ model (for example Bhashini or a self-hosted Whisper) behind the same two functi
 
 ```
 server.js            tiny static server, no dependencies
-public/index.html    the three-pane screen
+public/index.html    start, statement, check and officer review screens
 public/app.js        voice flow, fields, report, audio
 public/extract.js    rule-based field extractor (also runs in Node for tests)
 public/style.css
