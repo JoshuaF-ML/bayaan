@@ -22,6 +22,9 @@
         contact: 'What phone number can we reach you on?'
       },
       pressFinish: 'Press Finish when you have said everything.',
+      check: 'Is this correct?',
+      checkSub: 'Look at the details. Say yes, or say what to change.',
+      buttons: { yes: ['Yes, it is correct', 'Yes'], change: ['No, change something', 'No'], skip: ['I do not know', 'I do not know'] },
       readIntro: 'I will read it back.',
       confirm: 'Is that correct?',
       whatChange: 'What should I change?',
@@ -49,6 +52,9 @@
       },
       readIntro: 'मैं दोबारा पढ़ता हूँ।',
       confirm: 'क्या यह सही है?',
+      check: 'क्या यह सही है?',
+      checkSub: 'जानकारी देखिए। हाँ कहिए, या बताइए क्या बदलना है।',
+      buttons: { yes: ['हाँ, सही है', 'हाँ'], change: ['नहीं, बदलना है', 'नहीं'], skip: ['पता नहीं', 'पता नहीं'] },
       whatChange: 'क्या बदलना है?',
       updated: 'बदला गया:',
       removed: 'अब कुछ दर्ज नहीं',
@@ -79,9 +85,11 @@
     utterances: [],
     run: 0,
     script: [],
+    asking: null, // field the app is asking about now
     clip: null, // audio being recorded for the next answer
     lastClip: null, // audio of the answer just heard
     finishing: false, // Finish was pressed in a record-only session
+    pressed: null, // answer given with a button instead of by voice
     officer: null
   };
 
@@ -102,6 +110,31 @@
     const el = $('status');
     el.textContent = text;
     el.classList.toggle('rec', !!recording);
+    $('talk').classList.toggle('rec', !!recording); // lights up the microphone
+    if (document.body.dataset.screen === 'review') $('reviewNote').textContent = text;
+  }
+  // the current question, large enough for the complainant to read
+  function showPrompt(text, sub) {
+    const p = $('prompt');
+    p.textContent = text;
+    p.classList.toggle('long', text.length > 90);
+    $('promptSub').textContent = sub || '';
+  }
+  // progress bar: 1 statement, 2 check, 3 officer review
+  function showStep(n) {
+    document.body.dataset.step = n;
+  }
+  // one screen per stage: start, statement or review
+  function showScreen(name) {
+    document.body.dataset.screen = name;
+    $('resetBtn').textContent = name === 'review' ? 'New complaint' : 'Start over';
+    $('fields-h').textContent = name === 'review' ? 'Report draft' : 'Details noted';
+    render();
+    window.scrollTo(0, 0);
+  }
+  // which quick-answer buttons to offer: 'field', 'confirm' or none
+  function offer(kind) {
+    $('talk').dataset.ask = kind || '';
   }
   function showLive(text) {
     $('live').textContent = text || '';
@@ -116,6 +149,7 @@
     div.append(small, p);
     $('log').appendChild(div);
     $('log').scrollTop = $('log').scrollHeight;
+    if (who === 'app') showPrompt(text);
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -142,8 +176,10 @@
       }
     });
   }
-  async function say(text, token) {
+  // shown = a shorter question for the screen, when the spoken text is long
+  async function say(text, token, shown, sub) {
     bubble('app', text);
+    if (shown) showPrompt(shown, sub);
     await speak(text);
     if (cancelled(token)) throw new Error('cancelled');
   }
@@ -291,8 +327,13 @@
     // every reply goes on the report exactly as heard, before anything trims it
     S.lastClip = S.clip;
     S.clip = null;
-    S.utterances.push({ text, clip: S.lastClip });
-    bubble('you', text);
+    const button = S.pressed && S.pressed.value === text ? S.pressed.label : null;
+    S.pressed = null;
+    const said = button ? 'Button pressed: ' + button : text;
+    S.utterances.push({ text: said, clip: S.lastClip });
+    bubble('you', said);
+    $('heard').textContent = 'Last answer: ' + said;
+    $('heard').hidden = false;
     renderReport();
     return text;
   }
@@ -382,6 +423,8 @@
 
   // ---------- the voice flow ----------
   function finishSession(status) {
+    offer('');
+    showScreen('review');
     setStatus(status);
     $('confirmBtn').disabled = false;
     S.mode = 'idle';
@@ -391,7 +434,7 @@
     $('finishBtn').hidden = true;
     $('micAgain').hidden = true;
     releaseMic();
-    $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    showStep(3);
   }
 
   // other languages: keep the words as spoken; the officer fills the fields
@@ -419,8 +462,13 @@
       while (missing.length && guard++ < 12) {
         const key = missing[0];
         const q = key === 'when' && S.fields.when && S.fields.when.parts && S.fields.when.parts.day ? L.q.whenTime : L.q[key];
+        S.asking = key;
+        render();
+        offer('field');
         await say(q, token);
         const answer = await heard(token);
+        offer('');
+        S.asking = null;
         absorb(answer, { targeted: key });
         // two tries at the time, then keep the words so the other questions still get asked
         if (key === 'when' && ++timeAsks >= 2 && !X.isComplete('when', S.fields.when)) keepTimeAsSpoken(answer);
@@ -428,11 +476,15 @@
       }
 
       // read back; the complainant corrects by voice
-      await say(L.readIntro + ' ' + readBack() + ' ' + L.confirm, token);
+      showStep(2);
+      render();
+      offer('confirm');
+      await say(L.readIntro + ' ' + readBack() + ' ' + L.confirm, token, L.check, L.checkSub);
       let done = false;
       guard = 0;
       while (!done && guard++ < 8) {
         const answer = await heard(token);
+        offer('');
         const reply = X.classifyReply(answer);
         if (reply.yes) { done = true; break; }
         let correction = reply.correction;
@@ -442,11 +494,14 @@
         }
         const notes = absorb(correction, { replace: true, rejected: X.isRejection(answer) });
         const willListen = guard < 8; // do not ask a question after the last turn
+        if (willListen) offer('confirm');
         if (!notes.length) {
           if (willListen) await say(L.noMatch, token);
           continue;
         }
-        await say(L.updated + ' ' + notes.join('; ') + '.' + (willListen ? ' ' + L.allOk : ''), token);
+        const changed = L.updated + ' ' + notes.join('; ') + '.';
+        await say(changed + (willListen ? ' ' + L.allOk : ''), token,
+          willListen ? L.allOk : changed, willListen ? changed : '');
       }
       // only a clear yes marks fields as confirmed by the complainant
       if (done) confirmAll();
@@ -459,7 +514,7 @@
         console.error(e);
         abortRec();
         releaseMic();
-        setStatus('Something went wrong. Press Reset and try again.');
+        setStatus('Something went wrong. Press Start over and try again.');
       }
     }
   }
@@ -467,9 +522,9 @@
   // ---------- drawing the screen ----------
   function statusFor(key, required) {
     const f = S.fields[key];
-    if (f && f.status === 'ok') return { cls: 'ok', why: f.source === 'officer' ? 'entered by officer' : 'confirmed by complainant' };
-    if (f && f.status === 'check') return { cls: 'check', why: 'heard as spoken, not yet confirmed' };
-    if (f && f.status === 'skipped') return { cls: 'check', why: 'complainant did not know, not confirmed' };
+    if (f && f.status === 'ok') return { cls: 'ok', why: f.source === 'officer' ? 'entered by officer' : 'confirmed' };
+    if (f && f.status === 'check') return { cls: 'check', why: 'heard, not confirmed' };
+    if (f && f.status === 'skipped') return { cls: 'check', why: 'did not know' };
     if (required) return { cls: 'missing', why: 'still needed' };
     return { cls: '', why: 'optional' };
   }
@@ -484,16 +539,23 @@
       const f = S.fields[key];
       const st = statusFor(key, required.includes(key) && !X.isComplete(key, f));
       const row = document.createElement('div');
-      row.className = 'field';
+      const review = document.body.dataset.screen === 'review';
+      // while speaking, optional details stay out of the way until heard
+      const quiet = !f && !required.includes(key);
+      row.className = 'field ' + st.cls + (S.asking === key ? ' asking' : '') + (quiet ? ' quiet' : '');
       row.innerHTML =
         '<span class="dot ' + st.cls + '" aria-hidden="true"></span>' +
         '<div class="inner"><label class="name" for="f-' + key + '">' + esc(X.LABELS[key]) + '</label>' +
-        '<input type="text" id="f-' + key + '" data-key="' + key + '" value="' + esc(f ? f.value : '') + '" placeholder="—"></div>' +
+        '<input type="text" id="f-' + key + '" data-key="' + key + '" value="' + esc(f ? f.value : '') + '" placeholder="' + (review ? 'Not recorded' : 'Not yet') + '"' +
+        (review ? '' : ' readonly tabindex="-1"') + '></div>' +
         (f && f.clip && f.clip.url ? '<button class="play" data-play="' + key + '" title="Play what was said" aria-label="Play audio for ' + esc(X.LABELS[key]) + '">▶</button>' : '<span></span>') +
         '<div class="why">' + esc(st.why) + '</div>';
       box.appendChild(row);
     });
     if (active) { const el = box.querySelector('[data-key="' + active + '"]'); if (el) el.focus(); }
+    const noted = X.FIELD_ORDER.filter((k) => S.fields[k] && S.fields[k].value).length;
+    const toGo = X.missingKeys(S.fields).length;
+    $('progress').textContent = noted + ' noted' + (toGo ? ', ' + toGo + ' to go' : '');
     renderReport();
   }
 
@@ -509,13 +571,16 @@
           '<li>' + esc(u.text) + (u.clip && u.clip.url ? ' <button class="play" data-clip="' + i + '" aria-label="Play recording ' + (i + 1) + '">▶</button>' : '') + '</li>').join('') + '</ol>'
       : '<p class="blank">Nothing recorded yet.</p>';
     const stamp = S.officer
-      ? '<div class="stamp">Reviewed and confirmed by ' + esc(S.officer.name || 'officer') + ' · ' + esc(S.officer.time) + '</div>'
+      ? '<div class="stamp">Reviewed and confirmed by ' + esc(S.officer.name || 'officer') + '<span>' + esc(S.officer.time) + '</span></div>'
       : '';
     $('report').innerHTML =
-      '<h3>FIRST INFORMATION · DRAFT FOR OFFICER REVIEW</h3>' +
+      '<h3>First information: draft for officer review</h3>' +
       '<p class="sub">Demo, not a real police record</p>' +
       '<table>' + rows + '<tr><td>Legal sections</td><td class="blank">To be decided by the officer</td></tr></table>' +
-      '<p class="words"><strong>Complainant\'s own words, in order</strong></p>' + words + stamp;
+      stamp + // above the long word list, so it is seen at once
+      '<p class="words"><strong>Complainant\'s own words, in order</strong></p>' + words;
+    $('words').innerHTML = words;
+    $('stamp').innerHTML = stamp;
   }
 
   function playClip(clip) {
@@ -535,9 +600,16 @@
     S.script = [];
     S.clip = null;
     S.lastClip = null;
+    S.asking = null;
     S.finishing = false;
+    S.pressed = null;
     S.officer = null;
     S.mode = 'idle';
+    document.body.dataset.mode = 'idle';
+    $('heard').hidden = true;
+    $('reviewNote').textContent = '';
+    $('officerName').value = '';
+    offer('');
     $('log').innerHTML = '';
     $('confirmBtn').disabled = true;
     $('startBtn').disabled = false;
@@ -545,14 +617,18 @@
     $('micAgain').hidden = true;
     $('finishBtn').hidden = true;
     $('lang').disabled = false;
-    if (!keepStatus) setStatus('Press Start, then speak when the app asks.');
-    render();
+    $('talk').classList.remove('rec');
+    showPrompt('');
+    showStep(0);
+    if (!keepStatus) setStatus('');
+    showScreen('start');
   }
 
   // ---------- buttons ----------
   function begin(mode) {
     reset(true);
     S.mode = mode;
+    document.body.dataset.mode = mode;
     $('startBtn').disabled = true;
     $('demoBtn').disabled = true;
     if (mode === 'demo') {
@@ -562,6 +638,10 @@
       $('lang').dispatchEvent(new Event('change'));
     }
     $('lang').disabled = true; // one language for the whole session
+    const words = tt().buttons;
+    Object.keys(words).forEach((k) => { $(k + 'Btn').textContent = words[k][0]; });
+    showStep(1);
+    showScreen('statement');
     session();
   }
 
@@ -573,7 +653,19 @@
     }
   });
   $('demoBtn').addEventListener('click', () => begin('demo'));
-  $('resetBtn').addEventListener('click', () => reset(false));
+  $('resetBtn').addEventListener('click', () => {
+    if (S.utterances.length && !window.confirm('Clear this complaint? Everything recorded will be lost.')) return;
+    reset(false);
+  });
+  ['yes', 'change', 'skip'].forEach((k) => $(k + 'Btn').addEventListener('click', () => {
+    const [label, value] = tt().buttons[k];
+    S.pressed = { label, value };
+    offer('');
+    if (!deliver(value, false)) {
+      queued = value; // pressed while the app was still speaking: stop and move on
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    }
+  }));
   $('micAgain').addEventListener('click', () => { S.mode = SR ? 'mic' : 'typed'; if (waiter) listen(0); });
   $('finishBtn').addEventListener('click', () => {
     if ($('typeBox').value.trim()) $('typeForm').requestSubmit(); // keep what was typed but not sent
@@ -613,14 +705,16 @@
       setStatus('The report changed after it was confirmed. The officer must confirm it again.');
     }
     renderReport();
-    const dot = e.target.closest('.field').querySelector('.dot');
-    if (dot) dot.className = 'dot ' + (v ? 'ok' : 'missing');
+    const row = e.target.closest('.field');
+    row.className = 'field ' + (v ? 'ok' : 'missing');
+    row.querySelector('.dot').className = 'dot ' + (v ? 'ok' : 'missing');
+    row.querySelector('.why').textContent = v ? 'entered by officer' : 'cleared by officer';
   });
   $('fields').addEventListener('click', (e) => {
     const key = e.target.dataset && e.target.dataset.play;
     if (key) playClip(S.fields[key] && S.fields[key].clip);
   });
-  $('report').addEventListener('click', (e) => {
+  $('words').addEventListener('click', (e) => {
     const i = e.target.dataset && e.target.dataset.clip;
     if (i != null) playClip(S.utterances[Number(i)] && S.utterances[Number(i)].clip);
   });
@@ -629,12 +723,13 @@
     S.officer = { name: $('officerName').value.trim(), time: new Date().toLocaleString() };
     $('confirmBtn').disabled = true;
     renderReport();
+    setStatus('Confirmed by the officer. You can print the report.');
   });
   $('printBtn').addEventListener('click', () => window.print());
 
   // start screen
   if (!SR) {
-    $('startBtn').textContent = 'Start (typing)';
+    $('startBtn').textContent = 'Start complaint (typing)';
     setStatus('No built-in speech recognition in this browser. Type your answers, or play the demo. Chrome or Edge enable the microphone.');
   }
   render();

@@ -3,26 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b2349">
   <title>Bayaan – voice-first complaint recorder</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-screen="start" data-step="0">
   <header class="top">
-    <div>
-      <h1>Bayaan <span class="deva">बयान</span></h1>
-      <p class="tag">Speak your complaint. The app listens, sorts it into fields, reads it back, and an officer confirms.</p>
+    <div class="brand">
+      <!-- our own mark: a shield with a microphone, not any official emblem -->
+      <svg class="shield" viewBox="0 0 32 36" width="34" height="38" aria-hidden="true">
+        <path d="M16 1.5 30 6v11c0 8.6-5.6 14.6-14 17.5C7.600 31.600 2 25.600 2 17V6Z" fill="none" stroke="currentColor" stroke-width="2.2"></path>
+        <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+          <rect x="13" y="9" width="6" height="11" rx="3"></rect>
+          <path d="M9.5 17.500a6.500 6.500 0 0 0 13 0M16 24v3"></path>
+        </g>
+      </svg>
+      <div>
+        <h1>Bayaan <span class="deva" lang="hi">बयान</span></h1>
+        <p>Complaint desk</p>
+      </div>
     </div>
-    <p class="demo-note" role="note">Demo, not a real police record. The app saves nothing, but your browser's speech features may send audio or text to an online service.</p>
+    <ol class="steps" aria-label="Progress">
+      <li data-for="1">Statement</li>
+      <li data-for="2">Check</li>
+      <li data-for="3">Officer review</li>
+    </ol>
+    <div class="tools">
+      <span class="demo-tag">Demo, not a real police record</span>
+      <button type="button" id="resetBtn">Start over</button>
+    </div>
   </header>
 
-  <main class="grid">
-    <!-- 1. conversation -->
-    <section class="card" id="talk" aria-labelledby="talk-h">
-      <h2 id="talk-h">1 · Conversation</h2>
+  <main class="desk">
+    <!-- start, statement and check -->
+    <section class="panel stage" id="talk" data-ask="" aria-label="Record the statement">
+      <div class="intro">
+        <h2>Record a complaint</h2>
+        <p>The person speaks. Bayaan notes the details and reads them back. An officer confirms.</p>
+      </div>
 
-      <div class="row">
-        <label for="lang">Language</label>
+      <div class="settings">
+        <label for="lang">Language of the complainant</label>
         <select id="lang">
           <option value="en-IN">English (India)</option>
           <option value="hi-IN">हिन्दी (Hindi)</option>
@@ -35,57 +57,78 @@
           <option value="ml-IN">മലയാളം (Malayalam)</option>
           <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
         </select>
-        <label class="check"><input type="checkbox" id="voiceOut" checked> App speaks</label>
-      </div>
-      <p class="hint" id="langHint"></p>
-
-      <div class="row buttons">
-        <button id="startBtn" class="primary">Start</button>
-        <button id="demoBtn">Play demo conversation</button>
-        <button id="finishBtn" class="primary" hidden>Finish</button>
-        <button id="resetBtn" class="ghost">Reset</button>
+        <p class="hint" id="langHint"></p>
+        <label class="check"><input type="checkbox" id="voiceOut" checked> Read the questions aloud</label>
       </div>
 
-      <div id="status" class="status" role="status" aria-live="polite">Press Start, then speak when the app asks.</div>
+      <div class="begin">
+        <button type="button" id="startBtn" class="primary big">Start complaint</button>
+        <button type="button" id="demoBtn" class="link">Play demo conversation</button>
+      </div>
+
+      <p class="privacy" role="note">The app saves nothing, but your browser's speech features may send audio or text to an online service. The microphone works best in Chrome or Edge. You can also type.</p>
+
+      <div class="ask">
+        <span class="mic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"></path>
+          </svg>
+        </span>
+        <p class="prompt" id="prompt"></p>
+        <p class="prompt-sub" id="promptSub"></p>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
       <div id="live" class="live" aria-hidden="true"></div>
-      <div id="log" class="log" aria-live="polite"></div>
+      <p class="heard" id="heard" hidden></p>
+
+      <div class="answers">
+        <button type="button" id="yesBtn" class="yes big">Yes, it is correct</button>
+        <button type="button" id="changeBtn" class="big">No, change something</button>
+        <button type="button" id="skipBtn">I do not know</button>
+        <button type="button" id="finishBtn" class="primary big" hidden>Finish</button>
+        <button type="button" id="micAgain" hidden>Speak again</button>
+      </div>
 
       <form id="typeForm" class="type">
         <label for="typeBox" class="sr">Type instead</label>
-        <input id="typeBox" type="text" placeholder="Or type your answer here" autocomplete="off">
+        <input id="typeBox" type="text" placeholder="Or type the answer here" autocomplete="off">
         <button type="submit">Send</button>
-        <button type="button" id="micAgain" class="ghost" hidden>Speak again</button>
       </form>
+
+      <details class="history">
+        <summary>Conversation so far</summary>
+        <div id="log" class="log" aria-live="polite"></div>
+      </details>
     </section>
 
-    <!-- 2. fields -->
-    <section class="card" id="fieldsCard" aria-labelledby="fields-h">
-      <h2 id="fields-h">2 · Fields</h2>
-      <ul class="legend">
-        <li><span class="dot ok"></span>Confirmed by complainant</li>
-        <li><span class="dot check"></span>Heard, not yet confirmed</li>
-        <li><span class="dot missing"></span>Still needed</li>
-      </ul>
+    <!-- the details: a checklist while speaking, editable at officer review -->
+    <section class="panel register" id="fieldsCard" aria-labelledby="fields-h">
+      <div class="panel-head">
+        <h2 id="fields-h">Details noted</h2>
+        <p id="progress"></p>
+      </div>
+      <p class="review-note" id="reviewNote" role="status"></p>
       <div id="fields"></div>
-      <p class="hint">Every field can be edited by the officer. The app only suggests a kind of incident. It never chooses legal sections.</p>
+      <p class="hint">The app suggests a kind of incident. Legal sections are decided by the officer.</p>
     </section>
 
-    <!-- 3. report -->
-    <section class="card" id="reportCard" aria-labelledby="report-h">
-      <h2 id="report-h">3 · Report for the officer</h2>
-      <article id="report" class="paper"></article>
-      <div class="row buttons">
-        <input id="officerName" type="text" placeholder="Officer name" autocomplete="off">
-        <button id="confirmBtn" class="primary" disabled>Officer confirms</button>
-        <button id="printBtn" class="ghost">Print</button>
+    <!-- officer review -->
+    <section class="panel signoff" id="reportCard" aria-labelledby="report-h">
+      <div class="panel-head"><h2 id="report-h">Statement as heard</h2></div>
+      <div id="words"></div>
+      <div id="stamp"></div>
+      <div class="sign">
+        <label for="officerName">Officer name</label>
+        <input id="officerName" type="text" autocomplete="off">
+        <button type="button" id="confirmBtn" class="primary big" disabled>Confirm report</button>
+        <button type="button" id="printBtn">Print</button>
       </div>
     </section>
-  </main>
 
-  <footer class="foot">
-    No keys needed. Speech uses your browser's built-in recognition (Chrome or Edge work best; the microphone needs
-    <code>localhost</code> or https). Without a microphone you can type or play the demo.
-  </footer>
+    <!-- printed page only -->
+    <article id="report" class="paper"></article>
+  </main>
 
   <script src="extract.js"></script>
   <script src="app.js"></script>
