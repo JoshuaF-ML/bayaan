@@ -1,0 +1,641 @@
+/* Bayaan front end: the voice flow, the fields, and the officer report. */
+(function () {
+  'use strict';
+
+  const X = window.BayaanExtract;
+  const $ = (id) => document.getElementById(id);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  // ---------- words the app says ----------
+  const T = {
+    en: {
+      start: 'Please tell me what happened, in your own words.',
+      q: {
+        incident: 'What kind of incident was this?',
+        when: 'When did this happen?',
+        whenTime: 'What time did this happen?',
+        where: 'Where did this happen?',
+        suspects: 'Can you describe the person or people involved?',
+        lost: 'What was taken or lost?',
+        witnesses: 'Was anyone else there who saw it?',
+        complainant: 'May I have your name?',
+        contact: 'What phone number can we reach you on?'
+      },
+      pressFinish: 'Press Finish when you have said everything.',
+      readIntro: 'I will read it back.',
+      confirm: 'Is that correct?',
+      whatChange: 'What should I change?',
+      updated: 'Updated:',
+      removed: 'nothing recorded now',
+      allOk: 'Is everything correct now?',
+      done: 'Thank you. An officer will now review this report.',
+      notConfirmed: 'I could not confirm these details with you. An officer will now check them with you.',
+      noHear:'I did not hear anything. Please try again, or type below.',
+      noMatch: 'I have kept your words, but I could not tell which detail to change. Please say that detail again, for example: the time was nine thirty.',
+      noRead: 'Nothing recorded yet.'
+    },
+    hi: {
+      start: 'कृपया अपनी बात अपने शब्दों में बताइए। क्या हुआ?',
+      q: {
+        incident: 'यह किस तरह की घटना थी?',
+        when: 'यह कब हुआ?',
+        whenTime: 'यह कितने बजे हुआ?',
+        where: 'यह कहाँ हुआ?',
+        suspects: 'क्या आप उस व्यक्ति या उन लोगों का हुलिया बता सकते हैं?',
+        lost: 'क्या चीज़ चोरी हुई या खोई?',
+        witnesses: 'क्या वहाँ किसी और ने यह देखा?',
+        complainant: 'आपका नाम क्या है?',
+        contact: 'आपसे किस फ़ोन नंबर पर संपर्क करें?'
+      },
+      readIntro: 'मैं दोबारा पढ़ता हूँ।',
+      confirm: 'क्या यह सही है?',
+      whatChange: 'क्या बदलना है?',
+      updated: 'बदला गया:',
+      removed: 'अब कुछ दर्ज नहीं',
+      allOk: 'क्या अब सब सही है?',
+      done: 'धन्यवाद। अब एक अधिकारी इस रिपोर्ट को देखेंगे।',
+      notConfirmed: 'इन बातों की पुष्टि नहीं हो पाई। अब एक अधिकारी आपके साथ इन्हें जाँचेंगे।',
+      noHear: 'मुझे कुछ सुनाई नहीं दिया। कृपया फिर से बोलिए, या नीचे लिखिए।',
+      noMatch: 'मैंने आपके शब्द रख लिए हैं, लेकिन समझ नहीं पाया कि क्या बदलना है। कृपया वह बात दोबारा बताइए, जैसे: समय साढ़े नौ बजे था।',
+      noRead: 'अभी तक कुछ दर्ज नहीं हुआ।'
+    }
+  };
+
+  const DEMO_SCRIPT = [
+    'Kal raat mera phone snatch ho gaya, bus stand ke paas, do ladke bike pe the.',
+    'Around nine thirty.',
+    'A chai shop owner was there.',
+    'My name is Ramesh Kumar.',
+    'My number is 98765 43210.',
+    'Yes, but it was a black bike.',
+    'Yes.'
+  ];
+
+  // ---------- state ----------
+  const S = {
+    lang: 'en-IN',
+    mode: 'idle', // idle | mic | typed | demo
+    fields: {},
+    utterances: [],
+    run: 0,
+    script: [],
+    clip: null, // audio being recorded for the next answer
+    lastClip: null, // audio of the answer just heard
+    finishing: false, // Finish was pressed in a record-only session
+    officer: null
+  };
+
+  let waiter = null; // resolves with the next thing the complainant says
+  let queued = null; // a typed answer sent before the app finished asking
+  let rec = null; // active speech recognizer
+  let recorder = null; // active audio recorder for the current answer
+  let micStream = null; // promise of the microphone stream
+  let listening = false;
+  const FINISH = Symbol('finish');
+  const SORTED_LANG_RE = /^(en|hi)/; // languages the rules can sort into fields
+
+  const tt = () => (S.lang.startsWith('hi') ? T.hi : T.en);
+  const cancelled = (token) => token !== S.run;
+
+  // ---------- small helpers ----------
+  function setStatus(text, recording) {
+    const el = $('status');
+    el.textContent = text;
+    el.classList.toggle('rec', !!recording);
+  }
+  function showLive(text) {
+    $('live').textContent = text || '';
+  }
+  function bubble(who, text) {
+    const div = document.createElement('div');
+    div.className = 'bubble ' + who;
+    const small = document.createElement('small');
+    small.textContent = who === 'app' ? 'Bayaan' : 'Complainant';
+    const p = document.createElement('div');
+    p.textContent = text;
+    div.append(small, p);
+    $('log').appendChild(div);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // ---------- speaking ----------
+  function speak(text) {
+    return new Promise((resolve) => {
+      const on = $('voiceOut').checked && 'speechSynthesis' in window;
+      if (!on) return setTimeout(resolve, S.mode === 'demo' ? 700 : 150);
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = S.lang;
+        u.rate = 0.95;
+        let done = false;
+        const finish = () => { if (!done) { done = true; resolve(); } };
+        u.onend = finish;
+        u.onerror = finish;
+        setTimeout(finish, 15000); // some browsers never fire onend
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        resolve();
+      }
+    });
+  }
+  async function say(text, token) {
+    bubble('app', text);
+    await speak(text);
+    if (cancelled(token)) throw new Error('cancelled');
+  }
+
+  // ---------- listening ----------
+  // open the microphone and prepare a recorder for one answer
+  async function openTake() {
+    if (!window.MediaRecorder || !navigator.mediaDevices) return null;
+    try {
+      micStream = micStream || navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const clip = { url: null };
+      const take = new MediaRecorder(await micStream);
+      take.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+      // fires after stop() returns, so it must not read the shared "recorder"
+      take.onstop = () => {
+        if (chunks.length) clip.url = URL.createObjectURL(new Blob(chunks, { type: take.mimeType || 'audio/webm' }));
+        render();
+      };
+      return { recorder: take, clip };
+    } catch (e) {
+      micStream = null;
+      return null; // no audio saved; speech recognition may still work
+    }
+  }
+  // switch the microphone off, so the browser's recording indicator goes away
+  function releaseMic() {
+    if (!micStream) return;
+    micStream.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
+    micStream = null;
+  }
+  function stopClip() {
+    try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (e) { /* ignore */ }
+    recorder = null;
+  }
+  function abortRec() {
+    listening = false;
+    try { if (rec) { rec.onend = null; rec.abort(); } } catch (e) { /* ignore */ }
+    rec = null;
+    stopClip();
+    showLive('');
+  }
+
+  async function listen(tries) {
+    if (!SR || !waiter || listening) return;
+    const asking = waiter;
+    listening = true;
+    const take = await openTake();
+    if (waiter !== asking) { // answered by typing, or reset, while the mic was opening
+      if (S.mode === 'idle') releaseMic();
+      return;
+    }
+    S.clip = null;
+    if (take) {
+      try {
+        take.recorder.start();
+        recorder = take.recorder;
+        S.clip = take.clip;
+      } catch (e) { /* no audio for this answer */ }
+    }
+    let finalText = '';
+    let interim = '';
+    let error = '';
+    rec = new SR();
+    rec.lang = S.lang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onresult = (e) => {
+      interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript + ' ';
+        else interim += r[0].transcript;
+      }
+      showLive(finalText + interim);
+    };
+    rec.onerror = (e) => { error = e.error || 'error'; };
+    rec.onend = () => {
+      listening = false;
+      stopClip();
+      const text = (finalText || interim).trim();
+      showLive('');
+      if (!waiter) return;
+      if (text) return deliver(text, true);
+      if (S.finishing) return deliver(FINISH, true);
+      if (error === 'not-allowed' || error === 'service-not-allowed') {
+        S.mode = 'typed';
+        setStatus('The microphone is blocked. Type your answer below, or allow the microphone and press Speak again.');
+        $('micAgain').hidden = false;
+      } else if (tries < 1) {
+        bubble('app', tt().noHear);
+        listen(tries + 1);
+      } else {
+        setStatus('I could not hear anything. Type below, or press Speak again.');
+        $('micAgain').hidden = false;
+      }
+    };
+    try {
+      rec.start();
+      setStatus('Listening… speak now.', true);
+      $('micAgain').hidden = true;
+    } catch (e) {
+      listening = false;
+      rec = null;
+      stopClip();
+    }
+  }
+
+  // whoever answers first (microphone, typing, demo script) wins
+  function deliver(text, fromMic) {
+    if (!waiter) return false;
+    const w = waiter;
+    waiter = null;
+    if (!fromMic) {
+      abortRec();
+      S.clip = null; // a typed or scripted answer has no audio
+    } else { listening = false; rec = null; }
+    $('micAgain').hidden = true;
+    w(text);
+    return true;
+  }
+  function nextUtterance() {
+    return new Promise((resolve) => {
+      if (queued) { // the person answered while the app was still speaking
+        const t = queued;
+        queued = null;
+        return resolve(t);
+      }
+      waiter = resolve;
+      if (S.mode === 'demo') {
+        setStatus('Demo: the complainant answers by script.');
+        setTimeout(() => deliver(S.script.shift() || 'Yes.'), 1400);
+      } else if (S.mode === 'mic') {
+        listen(0);
+      } else {
+        setStatus('Type your answer below and press Send.');
+        $('typeBox').focus();
+      }
+    });
+  }
+  async function heard(token) {
+    const text = await nextUtterance();
+    if (cancelled(token)) throw new Error('cancelled');
+    if (text === FINISH) return text;
+    // every reply goes on the report exactly as heard, before anything trims it
+    S.lastClip = S.clip;
+    S.clip = null;
+    S.utterances.push({ text, clip: S.lastClip });
+    bubble('you', text);
+    renderReport();
+    return text;
+  }
+
+  // ---------- fields ----------
+  // a correction can add to, trim or replace the lost items and witnesses
+  function correctLists(text, found, clip, rejected) {
+    const notes = [];
+    ['lost', 'witnesses'].forEach((key) => {
+      delete found[key];
+      const f = S.fields[key];
+      const old = f && f.status !== 'skipped' ? f.value : '';
+      const value = X.correctList(key, old, text, rejected);
+      if (value === old) return;
+      if (value) S.fields[key] = { value, status: 'check', clip, source: 'voice' };
+      else delete S.fields[key];
+      notes.push(X.LABELS[key] + ' — ' + (value || tt().removed));
+    });
+    return notes;
+  }
+
+  function setField(key, found, clip, replace, asked) {
+    const old = S.fields[key];
+    let value = found.value;
+    let parts = found.parts;
+    if (key === 'when') {
+      // only the time question or a correction may change a day or time already given
+      parts = X.mergeWhen(old && old.parts, found.parts, replace || asked);
+      value = [parts.day, parts.time].filter(Boolean).join(', ');
+      if (!replace && !asked && old && old.value === value) return null;
+    }
+    S.fields[key] = { value, parts, status: 'check', clip: clip || (old && old.clip) || null, source: 'voice' };
+    return X.LABELS[key] + ' — ' + value;
+  }
+
+  // sort one answer into the fields; returns notes about what changed
+  function absorb(text, opts) {
+    opts = opts || {};
+    const clip = S.lastClip;
+    let notes = [];
+
+    if (opts.targeted && X.isSkip(text, opts.targeted)) {
+      const day = opts.targeted === 'when' && S.fields.when && S.fields.when.parts && S.fields.when.parts.day;
+      // not knowing the time must not erase the day already given
+      S.fields[opts.targeted] = day
+        ? { value: day + ', time not known', parts: { day, time: 'time not known' }, status: 'check', clip, source: 'voice' }
+        : { value: 'Not provided', status: 'skipped', clip, source: 'voice' };
+      render();
+      return notes;
+    }
+    const found = X.extract(text, { targeted: opts.targeted });
+    if (opts.targeted && !found[opts.targeted]) found[opts.targeted] = X.fallback(opts.targeted, text);
+    // an answer to the phone number question fills nothing else
+    if (opts.targeted === 'contact') Object.keys(found).forEach((k) => { if (k !== 'contact') delete found[k]; });
+    if (opts.replace) notes = correctLists(text, found, clip, opts.rejected);
+
+    Object.keys(found).forEach((key) => {
+      const have = S.fields[key] && S.fields[key].value && S.fields[key].status !== 'skipped';
+      // an answer fills gaps; only the asked field or a correction may overwrite
+      if (have && !opts.replace && key !== opts.targeted && key !== 'when') return;
+      const note = setField(key, found[key], clip, opts.replace, key === opts.targeted);
+      if (note) notes.push(note);
+    });
+    render();
+    return notes;
+  }
+
+  function keepTimeAsSpoken(text) {
+    const old = S.fields.when;
+    S.fields.when = Object.assign({ status: 'check', source: 'voice' }, old, X.timeAsSpoken(old && old.parts, text));
+    render();
+  }
+
+  function confirmAll() {
+    Object.keys(S.fields).forEach((k) => { if (S.fields[k].status === 'check') S.fields[k].status = 'ok'; });
+    render();
+  }
+
+  function readBack() {
+    const bits = [];
+    X.FIELD_ORDER.forEach((k) => {
+      const f = S.fields[k];
+      if (f && f.value && f.status !== 'skipped') bits.push(X.LABELS[k].replace(' (suggested)', '') + ': ' + f.value.replace(/[.\s]+$/, '') + '.');
+    });
+    return bits.length ? bits.join(' ') : tt().noRead;
+  }
+
+  // ---------- the voice flow ----------
+  function finishSession(status) {
+    setStatus(status);
+    $('confirmBtn').disabled = false;
+    S.mode = 'idle';
+    $('startBtn').disabled = false;
+    $('demoBtn').disabled = false;
+    $('lang').disabled = false;
+    $('finishBtn').hidden = true;
+    $('micAgain').hidden = true;
+    releaseMic();
+    $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // other languages: keep the words as spoken; the officer fills the fields
+  async function recordOnly(token, L) {
+    $('finishBtn').hidden = false;
+    await say(L.start + ' ' + L.pressFinish, token);
+    while (await heard(token) !== FINISH && !S.finishing);
+    $('finishBtn').hidden = true;
+    await say(L.done, token);
+    finishSession('Recorded. In this language the officer fills the fields, then confirms.');
+  }
+
+  async function session() {
+    const token = ++S.run;
+    const L = tt();
+    try {
+      if (!SORTED_LANG_RE.test(S.lang)) return await recordOnly(token, L);
+      await say(L.start, token);
+      absorb(await heard(token), {});
+
+      // ask only for what is still missing, one question at a time
+      let guard = 0;
+      let timeAsks = 0;
+      let missing = X.missingKeys(S.fields);
+      while (missing.length && guard++ < 12) {
+        const key = missing[0];
+        const q = key === 'when' && S.fields.when && S.fields.when.parts && S.fields.when.parts.day ? L.q.whenTime : L.q[key];
+        await say(q, token);
+        const answer = await heard(token);
+        absorb(answer, { targeted: key });
+        // two tries at the time, then keep the words so the other questions still get asked
+        if (key === 'when' && ++timeAsks >= 2 && !X.isComplete('when', S.fields.when)) keepTimeAsSpoken(answer);
+        missing = X.missingKeys(S.fields);
+      }
+
+      // read back; the complainant corrects by voice
+      await say(L.readIntro + ' ' + readBack() + ' ' + L.confirm, token);
+      let done = false;
+      guard = 0;
+      while (!done && guard++ < 8) {
+        const answer = await heard(token);
+        const reply = X.classifyReply(answer);
+        if (reply.yes) { done = true; break; }
+        let correction = reply.correction;
+        if (!correction) {
+          await say(L.whatChange, token);
+          correction = await heard(token);
+        }
+        const notes = absorb(correction, { replace: true, rejected: X.isRejection(answer) });
+        const willListen = guard < 8; // do not ask a question after the last turn
+        if (!notes.length) {
+          if (willListen) await say(L.noMatch, token);
+          continue;
+        }
+        await say(L.updated + ' ' + notes.join('; ') + '.' + (willListen ? ' ' + L.allOk : ''), token);
+      }
+      // only a clear yes marks fields as confirmed by the complainant
+      if (done) confirmAll();
+      await say(done ? L.done : L.notConfirmed, token);
+      finishSession(done
+        ? 'Done. The officer can now review and confirm the report.'
+        : 'Not confirmed by the complainant. The officer must check every amber field before confirming.');
+    } catch (e) {
+      if (e.message !== 'cancelled') {
+        console.error(e);
+        abortRec();
+        releaseMic();
+        setStatus('Something went wrong. Press Reset and try again.');
+      }
+    }
+  }
+
+  // ---------- drawing the screen ----------
+  function statusFor(key, required) {
+    const f = S.fields[key];
+    if (f && f.status === 'ok') return { cls: 'ok', why: f.source === 'officer' ? 'entered by officer' : 'confirmed by complainant' };
+    if (f && f.status === 'check') return { cls: 'check', why: 'heard as spoken, not yet confirmed' };
+    if (f && f.status === 'skipped') return { cls: 'check', why: 'complainant did not know, not confirmed' };
+    if (required) return { cls: 'missing', why: 'still needed' };
+    return { cls: '', why: 'optional' };
+  }
+
+  function render() {
+    const required = X.requiredKeys(S.fields);
+    const box = $('fields');
+    // keep focus if the officer is typing in a field
+    const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    box.innerHTML = '';
+    X.FIELD_ORDER.forEach((key) => {
+      const f = S.fields[key];
+      const st = statusFor(key, required.includes(key) && !X.isComplete(key, f));
+      const row = document.createElement('div');
+      row.className = 'field';
+      row.innerHTML =
+        '<span class="dot ' + st.cls + '" aria-hidden="true"></span>' +
+        '<div class="inner"><label class="name" for="f-' + key + '">' + esc(X.LABELS[key]) + '</label>' +
+        '<input type="text" id="f-' + key + '" data-key="' + key + '" value="' + esc(f ? f.value : '') + '" placeholder="—"></div>' +
+        (f && f.clip && f.clip.url ? '<button class="play" data-play="' + key + '" title="Play what was said" aria-label="Play audio for ' + esc(X.LABELS[key]) + '">▶</button>' : '<span></span>') +
+        '<div class="why">' + esc(st.why) + '</div>';
+      box.appendChild(row);
+    });
+    if (active) { const el = box.querySelector('[data-key="' + active + '"]'); if (el) el.focus(); }
+    renderReport();
+  }
+
+  function renderReport() {
+    const rows = X.FIELD_ORDER.map((k) => {
+      const f = S.fields[k];
+      const v = f && f.value ? esc(f.value) : '<span class="blank">not recorded</span>';
+      const flag = f && f.status !== 'ok' && f.value ? ' <span class="flag">(not confirmed)</span>' : '';
+      return '<tr><td>' + esc(X.LABELS[k]) + '</td><td>' + v + flag + '</td></tr>';
+    }).join('');
+    const words = S.utterances.length
+      ? '<ol class="words">' + S.utterances.map((u, i) =>
+          '<li>' + esc(u.text) + (u.clip && u.clip.url ? ' <button class="play" data-clip="' + i + '" aria-label="Play recording ' + (i + 1) + '">▶</button>' : '') + '</li>').join('') + '</ol>'
+      : '<p class="blank">Nothing recorded yet.</p>';
+    const stamp = S.officer
+      ? '<div class="stamp">Reviewed and confirmed by ' + esc(S.officer.name || 'officer') + ' · ' + esc(S.officer.time) + '</div>'
+      : '';
+    $('report').innerHTML =
+      '<h3>FIRST INFORMATION · DRAFT FOR OFFICER REVIEW</h3>' +
+      '<p class="sub">Demo, not a real police record</p>' +
+      '<table>' + rows + '<tr><td>Legal sections</td><td class="blank">To be decided by the officer</td></tr></table>' +
+      '<p class="words"><strong>Complainant\'s own words, in order</strong></p>' + words + stamp;
+  }
+
+  function playClip(clip) {
+    if (clip && clip.url) new Audio(clip.url).play();
+  }
+
+  // ---------- reset ----------
+  function reset(keepStatus) {
+    S.run++;
+    waiter = null;
+    queued = null;
+    abortRec();
+    releaseMic();
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    S.fields = {};
+    S.utterances = [];
+    S.script = [];
+    S.clip = null;
+    S.lastClip = null;
+    S.finishing = false;
+    S.officer = null;
+    S.mode = 'idle';
+    $('log').innerHTML = '';
+    $('confirmBtn').disabled = true;
+    $('startBtn').disabled = false;
+    $('demoBtn').disabled = false;
+    $('micAgain').hidden = true;
+    $('finishBtn').hidden = true;
+    $('lang').disabled = false;
+    if (!keepStatus) setStatus('Press Start, then speak when the app asks.');
+    render();
+  }
+
+  // ---------- buttons ----------
+  function begin(mode) {
+    reset(true);
+    S.mode = mode;
+    $('startBtn').disabled = true;
+    $('demoBtn').disabled = true;
+    if (mode === 'demo') {
+      S.script = DEMO_SCRIPT.slice();
+      // the script is Hindi-English, whatever language was picked
+      $('lang').value = 'en-IN';
+      $('lang').dispatchEvent(new Event('change'));
+    }
+    $('lang').disabled = true; // one language for the whole session
+    session();
+  }
+
+  $('startBtn').addEventListener('click', () => {
+    if (SR) begin('mic');
+    else {
+      setStatus('This browser has no built-in speech recognition (use Chrome or Edge). You can type your answers instead.');
+      begin('typed');
+    }
+  });
+  $('demoBtn').addEventListener('click', () => begin('demo'));
+  $('resetBtn').addEventListener('click', () => reset(false));
+  $('micAgain').addEventListener('click', () => { S.mode = SR ? 'mic' : 'typed'; if (waiter) listen(0); });
+  $('finishBtn').addEventListener('click', () => {
+    if ($('typeBox').value.trim()) $('typeForm').requestSubmit(); // keep what was typed but not sent
+    S.finishing = true;
+    // stopping lets the recognizer hand over what is being said right now
+    if (rec) rec.stop();
+    else if (!deliver(FINISH, false) && !queued) queued = FINISH;
+  });
+
+  $('typeForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('typeBox').value.trim();
+    if (!text) return;
+    $('typeBox').value = '';
+    if (deliver(text, false)) return;
+    if (S.mode !== 'idle') queued = text; // keep it for the next question
+    else setStatus('Press Start first, then answer here.');
+  });
+
+  $('lang').addEventListener('change', () => {
+    S.lang = $('lang').value;
+    const hint = $('langHint');
+    hint.textContent = SORTED_LANG_RE.test(S.lang)
+      ? ''
+      : 'Your words are recorded and kept as heard, with no follow-up questions. Only English and Hindi are sorted into fields, so the officer fills them for this language. Press Finish when done.';
+  });
+
+  $('fields').addEventListener('input', (e) => {
+    const key = e.target.dataset && e.target.dataset.key;
+    if (!key) return;
+    const v = e.target.value;
+    if (!v) delete S.fields[key];
+    else S.fields[key] = Object.assign({}, S.fields[key], { value: v, status: 'ok', source: 'officer', parts: key === 'when' ? { time: v } : undefined });
+    if (S.officer) { // the officer's confirmation covered the old text only
+      S.officer = null;
+      $('confirmBtn').disabled = false;
+      setStatus('The report changed after it was confirmed. The officer must confirm it again.');
+    }
+    renderReport();
+    const dot = e.target.closest('.field').querySelector('.dot');
+    if (dot) dot.className = 'dot ' + (v ? 'ok' : 'missing');
+  });
+  $('fields').addEventListener('click', (e) => {
+    const key = e.target.dataset && e.target.dataset.play;
+    if (key) playClip(S.fields[key] && S.fields[key].clip);
+  });
+  $('report').addEventListener('click', (e) => {
+    const i = e.target.dataset && e.target.dataset.clip;
+    if (i != null) playClip(S.utterances[Number(i)] && S.utterances[Number(i)].clip);
+  });
+
+  $('confirmBtn').addEventListener('click', () => {
+    S.officer = { name: $('officerName').value.trim(), time: new Date().toLocaleString() };
+    $('confirmBtn').disabled = true;
+    renderReport();
+  });
+  $('printBtn').addEventListener('click', () => window.print());
+
+  // start screen
+  if (!SR) {
+    $('startBtn').textContent = 'Start (typing)';
+    setStatus('No built-in speech recognition in this browser. Type your answers, or play the demo. Chrome or Edge enable the microphone.');
+  }
+  render();
+})();
