@@ -213,12 +213,14 @@
   }
 
   // ---------- speaking ----------
-  function speak(text) {
+  let speechTurn = 0; // changes whenever speech is stopped
+  function hush() {
+    speechTurn++;
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  }
+  function speakSentence(text) {
     return new Promise((resolve) => {
-      const on = $('voiceOut').checked && 'speechSynthesis' in window;
-      if (!on) return setTimeout(resolve, S.mode === 'demo' ? 700 : 150);
       try {
-        window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = S.lang;
         u.rate = 0.95;
@@ -226,12 +228,25 @@
         const finish = () => { if (!done) { done = true; resolve(); } };
         u.onend = finish;
         u.onerror = finish;
-        setTimeout(finish, 15000); // some browsers never fire onend
+        // some browsers never fire onend; the limit grows with the length of the sentence
+        setTimeout(finish, Math.max(15000, text.length * 150));
         window.speechSynthesis.speak(u);
       } catch (e) {
         resolve();
       }
     });
+  }
+  async function speak(text) {
+    const on = $('voiceOut').checked && 'speechSynthesis' in window;
+    if (!on) return new Promise((resolve) => setTimeout(resolve, S.mode === 'demo' ? 700 : 150));
+    hush();
+    const turn = speechTurn;
+    // Chrome can cut off long speech, so a long read-back goes one sentence at a time
+    for (const sentence of text.split(/(?<=[.।?])\s+/)) {
+      if (turn !== speechTurn) return undefined;
+      await speakSentence(sentence);
+    }
+    return undefined;
   }
   // shown = a shorter question for the screen, when the spoken text is long
   async function say(text, token, shown, sub) {
@@ -708,7 +723,7 @@
     queued = null;
     abortRec();
     releaseMic();
-    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    hush();
     S.fields = {};
     S.utterances = [];
     S.script = [];
@@ -776,7 +791,7 @@
     offer('');
     if (!deliver(value, false)) {
       queued = value; // pressed while the app was still speaking: stop and move on
-      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      hush();
     }
   }));
   $('micAgain').addEventListener('click', () => { S.mode = SR ? 'mic' : 'typed'; if (waiter) listen(0); });
