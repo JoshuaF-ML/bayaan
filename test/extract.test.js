@@ -59,9 +59,9 @@ test('fallback keeps the answer exactly as spoken', () => {
 
 test('required fields depend on the kind of incident', () => {
   assert.deepStrictEqual(X.requiredKeys({ incident: { value: 'Snatching' } }),
-    ['when', 'where', 'suspects', 'lost', 'witnesses', 'complainant', 'contact']);
+    ['when', 'where', 'suspects', 'lost', 'witnesses', 'complainant', 'contact', 'relative', 'address']);
   assert.deepStrictEqual(X.requiredKeys({ incident: { value: 'Missing person' } }),
-    ['when', 'where', 'witnesses', 'complainant', 'contact']);
+    ['when', 'where', 'witnesses', 'complainant', 'contact', 'relative', 'address']);
   assert.strictEqual(X.requiredKeys({})[0], 'incident');
 });
 

@@ -77,18 +77,19 @@ h2 { font-size: 20px; color: var(--navy); }
 .panel-head p { font-size: 13.5px; color: var(--muted); }
 .hint { color: var(--muted); font-size: 13px; }
 .hint:empty { display: none; }
-.paper { display: none; }
 
 /* ---------- start screen ---------- */
 body[data-screen="start"] .desk { grid-template-columns: minmax(0, 600px); justify-content: center; padding-top: 40px; }
 body[data-screen="start"] .stage { padding: 32px 36px; border-top: 6px solid var(--navy); }
-body[data-screen="start"] :is(.ask, .status, .live, .heard, .answers, .type, .history, #fieldsCard, #reportCard) { display: none; }
+body[data-screen="start"] :is(.ask, .status, .live, .heard, .answers, .type, .history, #fieldsCard, #reportCard, #previewCard) { display: none; }
 body:not([data-screen="start"]) :is(.intro, .settings, .begin, .privacy) { display: none; }
 .intro h2 { font-size: 32px; }
 .intro p { margin-top: 6px; color: var(--muted); }
 .settings { display: grid; gap: 8px; margin-top: 26px; }
-.settings > label:first-child { font-weight: 600; }
-.settings select { font-size: 18px; padding: 11px 12px; }
+.settings-title { font-weight: 600; }
+.langs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.langs button { font-size: 20px; padding: 12px; }
+.langs button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; box-shadow: inset 0 -4px 0 var(--khaki); }
 .check { display: flex; gap: 8px; align-items: center; }
 .begin { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-top: 24px; }
 .privacy { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
@@ -96,7 +97,7 @@ body:not([data-screen="start"]) :is(.intro, .settings, .begin, .privacy) { displ
 /* ---------- statement and check ---------- */
 body[data-screen="statement"] .desk { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 body[data-screen="statement"][data-step="2"] .desk { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-body[data-screen="statement"] #reportCard { display: none; }
+body[data-screen="statement"] :is(#reportCard, #previewCard) { display: none; }
 body[data-screen="statement"] .stage { display: flex; flex-direction: column; align-items: center; text-align: center; min-height: calc(100vh - 128px); padding: 28px 32px 18px; }
 .ask { display: flex; flex-direction: column; align-items: center; width: 100%; }
 .mic { display: grid; place-items: center; width: 104px; height: 104px; border-radius: 50%; background: var(--ground); color: var(--navy); border: 3px solid var(--navy); }
@@ -158,28 +159,77 @@ button.yes { background: var(--ok); border-color: var(--ok); color: #fff; }
 /* while speaking: a quiet checklist */
 body[data-screen="statement"] :is(.field.quiet, .field .why, .field .play, .register > .hint) { display: none; }
 body[data-screen="statement"] .field input { pointer-events: none; }
+body[data-screen="statement"] .field { padding-block: 3px; }
+body[data-screen="statement"] .field input { line-height: 1.25; }
 
-/* ---------- officer review ---------- */
-body[data-screen="review"] .desk { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+/* ---------- officer review: details and form on the left, the draft on the right ---------- */
+body[data-screen="review"] .desk { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); max-width: 1440px; }
 body[data-screen="review"] .stage { display: none; }
 body[data-screen="review"] .review-note { margin-top: 12px; padding: 8px 12px; background: var(--khaki-tint); border-left: 4px solid var(--khaki); font-size: 14px; }
-body[data-screen="review"] #fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-body[data-screen="review"] .field { border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
-body[data-screen="review"] .field input { margin-top: 3px; padding: 5px 8px; border: 1px solid var(--line); background: #fff; }
-body[data-screen="review"] .field:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.signoff { padding: 16px 18px; }
-#words ol { margin: 10px 0 0; padding-left: 22px; max-height: 34vh; overflow-y: auto; }
+body[data-screen="review"] #fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+body[data-screen="review"] .field { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+body[data-screen="review"] .field input { margin-top: 2px; padding: 4px 8px; border: 1px solid var(--line); background: #fff; }
+body[data-screen="review"] :is(#fieldsCard, #reportCard) { grid-column: 1; }
+body[data-screen="review"] #previewCard {
+  grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 12px;
+  display: flex; flex-direction: column; max-height: calc(100vh - 24px);
+}
+.officer { padding: 16px 18px; }
+details { border-bottom: 1px solid var(--line); }
+#firForm summary { padding: 10px 0; font-family: var(--head); font-size: 17px; color: var(--navy); cursor: pointer; }
+.inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+#firForm details > .inputs { padding-bottom: 14px; }
+.inputs label { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--muted); }
+.inputs .wide, .acts { grid-column: 1 / -1; }
+.inputs :is(input, select, textarea) { width: 100%; min-width: 0; font: inherit; font-size: 14.5px; padding: 5px 8px; border: 1px solid #9aa8c2; border-radius: 4px; color: var(--ink); background: #fff; }
+.acts { display: grid; grid-template-columns: 1.6fr 1fr; gap: 6px 10px; }
+.acts span { font-size: 12.5px; color: var(--muted); }
+#propValues:empty { display: none; }
+#suggestBtn { font-size: 14px; background: var(--khaki-tint); border-color: var(--khaki); }
+#words ol { margin: 4px 0 14px; padding-left: 22px; }
 #words li { margin-bottom: 6px; }
 .blank { color: var(--muted); font-style: italic; }
-.sign { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; margin-top: 16px; padding-top: 14px; border-top: 2px solid var(--navy); }
-.sign label { grid-column: 1 / -1; font-weight: 600; font-size: 14px; }
-.sign input { grid-column: 1 / -1; }
-.stamp {
-  width: fit-content; max-width: 100%; margin: 14px 8px 0 auto; padding: 6px 18px;
-  border: 4px double var(--stamp); border-radius: 6px; color: var(--stamp);
-  font-family: var(--head); font-weight: 600; text-align: center; transform: rotate(-3deg);
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 2px solid var(--navy); }
+.toolbar p { width: 100%; font-size: 13px; }
+#missing { color: var(--check); }
+#missing:empty { display: none; }
+.paper-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; background: #cfd6e3; }
+
+/* ---------- the FIR draft ---------- */
+.paper {
+  position: relative; min-width: 440px; max-width: 800px; margin: 0 auto; padding: 28px 30px 36px; color: #000;
+  font: 13.5px/1.4 "Times New Roman", Cambria, serif;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='300'%3E%3Ctext x='210' y='160' text-anchor='middle' transform='rotate(-28 210 150)' font-family='Arial' font-size='24' font-weight='700' fill='%23a4161a' fill-opacity='0.09'%3EDRAFT. NOT REGISTERED.%3C/text%3E%3C/svg%3E");
 }
-.stamp span { display: block; font-size: 12px; font-weight: 400; }
+.watermark { display: none; }
+.sheet { width: 100%; border-collapse: collapse; }
+.sheet > :is(thead, tbody) > tr > td { padding: 0; vertical-align: top; }
+.running { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 10px; padding-bottom: 4px; border-bottom: 1.5px solid #000; font-weight: 700; }
+.running span:last-child { text-align: right; }
+.draft-mark { color: var(--red); }
+.paper h3 { margin: 4px 0 0; text-align: center; text-transform: uppercase; text-decoration: underline; font-size: 17px; }
+.under { text-align: center; font-weight: 700; margin-bottom: 8px; }
+.sheet .item > td { padding: 6px 0; }
+.sheet .item > td.no { width: 30px; font-weight: 700; }
+.paper p { margin: 3px 0; }
+.pair { display: inline-block; margin-right: 20px; }
+.gap { display: inline-block; min-width: 80px; border-bottom: 1px dotted #444; height: 1em; vertical-align: baseline; }
+.later { font-style: italic; color: #555; }
+.grid { width: 100%; margin: 4px 0; border-collapse: collapse; font-size: 12.5px; }
+.grid :is(th, td) { border: 1px solid #555; padding: 3px 5px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.grid .gap { min-width: 0; border: 0; }
+.flag { font-size: 11px; font-style: italic; color: var(--check); }
+.said { white-space: pre-wrap; }
+.box { display: inline-block; width: 20px; font-size: 15px; }
+.signs { display: flex; justify-content: space-between; gap: 40px; }
+.signs > div { flex: 1; }
+.line { height: 38px; border-bottom: 1px solid #000; }
+.stamp {
+  width: fit-content; max-width: 100%; margin: 4px 0 6px auto; padding: 4px 16px;
+  border: 4px double var(--stamp); border-radius: 6px; color: var(--stamp);
+  font-family: var(--head); font-weight: 600; text-align: center; transform: rotate(-2deg);
+}
+.stamp span { display: block; font-size: 11px; font-weight: 400; }
 
 /* ---------- smaller screens ---------- */
 @media (max-width: 1000px) {
@@ -189,7 +239,12 @@ body[data-screen="review"] .field:last-child:nth-child(odd) { grid-column: 1 / -
 @media (max-width: 860px) {
   body[data-screen] .desk, body[data-screen="statement"][data-step="2"] .desk { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   body[data-screen="statement"] .stage { min-height: 0; padding: 20px 16px 14px; }
-  body[data-screen="review"] #fields { grid-template-columns: minmax(0, 1fr); }
+  body[data-screen="review"] #fields, .inputs { grid-template-columns: minmax(0, 1fr); }
+  body[data-screen="review"] :is(#fieldsCard, #reportCard, #previewCard) { grid-column: 1; }
+  body[data-screen="review"] #previewCard { grid-row: auto; position: static; max-height: none; }
+  .paper-scroll { padding: 8px; }
+  .paper { min-width: 0; padding: 14px 12px 20px; font-size: 12.5px; }
+  .pair { margin-right: 10px; }
   .prompt { font-size: 25px; }
 }
 @media (max-width: 560px) {
@@ -203,16 +258,26 @@ body[data-screen="review"] .field:last-child:nth-child(odd) { grid-column: 1 / -
   .stage.rec .mic { animation: none; box-shadow: 0 0 0 8px rgba(164, 22, 26, .3); }
 }
 
-/* ---------- print: the draft only ---------- */
+/* ---------- print and Save as PDF: the draft only, on A4 ---------- */
+@page {
+  size: A4; margin: 14mm 14mm 18mm;
+  @bottom-center { content: "Draft. Not registered. Page " counter(page) " of " counter(pages); font: 9pt "Times New Roman", serif; }
+}
 @media print {
   body { background: #fff; }
-  .top, .panel { display: none !important; }
-  body[data-screen] .desk { display: block; padding: 0; }
-  .paper { display: block; font-size: 13px; }
-  .paper h3 { margin: 0; font-family: var(--head); font-size: 18px; }
-  .paper .sub { margin: 2px 0 12px; padding-bottom: 8px; border-bottom: 3px double #000; }
-  .paper table { width: 100%; border-collapse: collapse; }
-  .paper td { border-bottom: 1px solid #999; padding: 5px 4px; vertical-align: top; }
-  .paper td:first-child { width: 34%; }
-  .paper .play { display: none; }
+  .top, #talk, #fieldsCard, #reportCard, .toolbar { display: none !important; }
+  body[data-screen] .desk { display: block; max-width: none; padding: 0; }
+  body[data-screen] #previewCard { display: block; position: static; max-height: none; border: 0; }
+  .paper-scroll { overflow: visible; padding: 0; background: #fff; }
+  .paper { min-width: 0; max-width: none; padding: 0; font-size: 11.5pt; background: none; }
+  /* a fixed box repeats on every printed page */
+  .watermark {
+    display: block; position: fixed; top: 34%; left: 0; right: 0; text-align: center; transform: rotate(-30deg);
+    font: 700 60pt/1.15 Arial, sans-serif; text-transform: uppercase; color: rgba(164, 22, 26, .13); pointer-events: none;
+  }
+  .sheet thead { display: table-header-group; }
+  .sheet .item { break-inside: avoid; }
+  .sheet .item.long { break-inside: auto; }
+  .sheet .annex { break-before: page; }
+  .grid, .said, .signs { break-inside: avoid; }
 }

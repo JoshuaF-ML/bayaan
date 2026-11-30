@@ -17,7 +17,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const FIELD_ORDER = ['incident', 'when', 'where', 'suspects', 'vehicle', 'lost', 'witnesses', 'complainant', 'contact'];
+  const FIELD_ORDER = ['incident', 'when', 'where', 'suspects', 'vehicle', 'lost', 'witnesses', 'complainant', 'contact', 'relative', 'address'];
 
   const LABELS = {
     incident: 'Kind of incident (suggested)',
@@ -28,7 +28,9 @@
     lost: 'Lost or stolen',
     witnesses: 'Witnesses',
     complainant: 'Complainant name',
-    contact: 'Contact number'
+    contact: 'Contact number',
+    relative: "Father's or husband's name",
+    address: 'Complainant address'
   };
 
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -36,10 +38,10 @@
 
   // ---- incident type: a suggestion only, the officer decides ----
   const INCIDENTS = [
-    ['Snatching', /snatch|chheen|chhin|jhapat|छीन/i],
+    ['Snatching', /snatch|chheen|chhin|jhapat|छीन|झपट/i],
     ['Theft', /\b(stole|stolen|theft|thief|robbed|robbery|burglary|pickpocket\w*|chori|chura|churaya)\b|चोरी|चुरा/i],
     ['Fraud / cyber', /\b(fraud|scam|cheated|cheat|dhokha|dhoka|otp|upi|phishing|hacked)\b|धोखा/i],
-    ['Assault', /\b(beat|beaten|attacked|assault|assaulted|marpit|punched|slapped|fight)\b|मारपीट/i],
+    ['Assault', /\b(beat|beaten|attacked|assault|assaulted|marpit|punched|slapped|fight)\b|मारपीट|पीटा|मारा/i],
     ['Threat', /\b(threat|threatened|threatening|dhamki|blackmail)\b|धमकी/i],
     ['Missing person', /\b(missing|laapata|lapata)\b|लापता/i],
     ['Road accident', /\baccident\b|दुर्घटना|एक्सीडेंट/i],
@@ -162,6 +164,35 @@
     ['documents or cards', /\b(documents?|aadhaar|aadhar|pan card|licen[cs]e|atm card|debit card|credit card|passport)\b|आधार|दस्तावेज़/i],
     ['keys', /\bkeys?\b|चाबी/i]
   ];
+  // Hindi names for the same things, and every list compared in one Unicode form
+  const nfc = (source, flags) => new RegExp(source.normalize('NFC'), flags);
+  const HINDI_ITEMS = {
+    phone: 'फ़?ोन(?!\\s*(?:नंबर|नम्बर))|मोबाइल(?!\\s*(?:नंबर|नम्बर))',
+    wallet: 'वॉलेट',
+    bag: 'बस्ता',
+    laptop: 'लैपटॉप',
+    cash: 'रुपए|कैश',
+    'documents or cards': 'कागज़|कागज|पैन कार्ड|एटीएम कार्ड',
+    keys: 'चाबियाँ|चाबियां'
+  };
+  ITEMS.forEach((item) => {
+    // the older Hindi phone words move into the list above, which skips "phone number"
+    const base = item[1].source.replace('|फोन|मोबाइल)', ')').replace('(?:\\b(?:phone|mobile|smartphone|iphone|cellphone)\\b)', '\\b(?:phone|mobile|smartphone|iphone|cellphone)\\b');
+    item[1] = nfc(base + (HINDI_ITEMS[item[0]] ? '|' + HINDI_ITEMS[item[0]] : ''), item[1].flags);
+  });
+
+  // ---- Hindi people and vehicles. \b does not work here, so edges are checked by hand ----
+  const HI_START = '(?<![\\u0900-\\u097F])';
+  const HI_END = '(?![\\u0900-\\u097F])';
+  const HI_COLOUR = 'काली|काला|काले|सफेद|सफ़ेद|लाल|नीली|नीला|नीले|हरी|हरा|हरे|पीली|पीला|पीले|भूरी|भूरा|ग्रे';
+  const HI_VEHICLES = { 'बाइक': 'bike', 'मोटरसाइकिल': 'bike', 'मोटर साइकिल': 'bike', 'स्कूटर': 'scooter', 'स्कूटी': 'scooter', 'एक्टिवा': 'scooter', 'कार': 'car', 'गाड़ी': 'car', 'ऑटो': 'auto', 'रिक्शा': 'rickshaw', 'ट्रक': 'truck', 'टेम्पो': 'tempo' };
+  const HI_VEHICLE_NAMES = Object.keys(HI_VEHICLES).join('|');
+  const HI_VEHICLE_RE = nfc(HI_START + '(?:(?:' + HI_COLOUR + ')\\s+)?(?:' + HI_VEHICLE_NAMES + ')' + HI_END + '(?!\\s+(?:स्टैंड|स्टॉप))(?:\\s+(?:' + HI_COLOUR + ')' + HI_END + ')?', '');
+  const HI_OWN_VEHICLE_RE = nfc(HI_START + '(?:मेरी|मेरा|मेरे|हमारी|हमारा)\\s+(?:(?:' + HI_COLOUR + ')\\s+)?(' + HI_VEHICLE_NAMES + ')' + HI_END, '');
+  const HI_COUNT_RE = nfc(HI_START + '(?:एक|दो|तीन|चार|पाँच|पांच|कुछ|कई|[0-9०-९]+)\\s+(?:(?:अनजान|अज्ञात)\\s+)?(?:लड़कों|लड़के|लड़का|लड़कियाँ|लड़कियां|लड़की|आदमियों|आदमी|लोगों|लोग|औरतें|औरत|महिलाएँ|महिलाएं|महिला|युवकों|युवक)' + HI_END, '');
+  const HI_CLOTHES_RE = nfc(HI_START + '(?:' + HI_COLOUR + ')\\s+(?:शर्ट|टीशर्ट|टी-शर्ट|जैकेट|कुर्ता|जींस|पैंट|हेलमेट|टोपी|मास्क|साड़ी)' + HI_END, 'g');
+  const HI_TRAITS_RE = nfc(HI_START + '(?:हेलमेट|मास्क|दाढ़ी|मूंछ|मूँछ|लंबा|लम्बा|नाटा|मोटा|पतला|गंजा|चश्मा|टैटू)' + HI_END, 'g');
+
   const AMOUNT_RE = /(?:rs\.?|₹|rupees)\s?(\d[\d,]*)|(\d[\d,]*)\s?(?:rs\b|rupees|rupaye|रुपये)/i;
 
   // ---- words that change a list during a correction ----
@@ -181,7 +212,7 @@
   // a short "no" or "nobody" counts when the app asked about witnesses
   const BARE_NOBODY_RE = /^(?:(?:no|nope|nahi|nahin|नहीं)[,.\s]+)?(?:no|nope|no one|nobody|none|koi nahi|koi nahin|nahi|nahin|कोई नहीं|नहीं)(?:\s+(?:sir|madam|ji|else))?[.!।]*$/i;
   const EXCEPT_RE = /\b(?:except|but|apart from|other than|besides|only|sirf|lekin|magar)\b|सिर्फ|लेकिन/i;
-  const WITNESS_RE = /(witness(?:es)?|eyewitness|gawah|gawaah|saakshi|passer-?by|shopkeeper|security guard|watchman|guard|neighbou?r|people (?:around|were there|saw)|logon ne dekha|logo ne dekha|dukandaar|chai\s?(?:shop|wala)\w*|someone saw|saw (?:it|everything|the whole))/i;
+  const WITNESS_RE = /(witness(?:es)?|eyewitness|gawah|gawaah|saakshi|passer-?by|shopkeeper|security guard|watchman|guard|neighbou?r|people (?:around|were there|saw)|logon ne dekha|logo ne dekha|dukandaar|chai\s?(?:shop|wala)\w*|someone saw|saw (?:it|everything|the whole)|दुकानदार|गवाह|पड़ोसी|चाय ?वाल|गार्ड|चौकीदार| ने देखा)/i;
   // a bare "name is" counts only at the start, so "the shop name is ..." is ignored
   const NAME_RE = /(?:\bmy name is|\bmera naam(?:\s+hai)?|^name is|^naam hai)\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,3})/i;
   const HI_NAME_WORD = '[\\u0900-\\u0963\\u0971-\\u097F]+'; // not the danda
@@ -192,6 +223,17 @@
   // Longer digit groups (Aadhaar, card numbers) are left alone.
   const CONTACT_RE = /(?<!\d|\d{4}[\s-])(?:\+\s?91[\s-]*|91[\s-]*|0)?([6-9](?:[\s-]?\d){9})(?![\s-]?\d)/;
   const NO_NUMBER_RE = /^(?:no|nope|none|nahi|nahin|नहीं)[.!।]*$/i;
+  // questions where a plain "no" means "leave it out"
+  const OPTIONAL_KEYS = ['contact', 'relative', 'address'];
+  const RELATIVE_RE = /\b(?:father|husband)(?:['’]s|s)? name is\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,2})/i;
+  const ADDRESS_RE = /\b(?:my address is|i (?:live|stay|reside) (?:at|in))\s+([^.?!]+)/i;
+  const RELATIVE_HI_RE = new RegExp('(?:पिता|पिताजी|पति)(?:\\s*जी)?\\s+का\\s+नाम\\s+(?:है\\s+)?(' + HI_NAME_WORD + '(?:\\s+' + HI_NAME_WORD + '){0,3})');
+  const ADDRESS_HI_RES = [/मेरा पता\s+(?:है\s+)?(.+?)(?:\s+है)?\s*[।.?!]*$/, /मैं\s+(.+?)\s+में\s+(?:रहता|रहती)\s+(?:हूँ|हूं)/];
+  // words around a direct answer that are not part of it
+  const ANSWER_LEAD = {
+    relative: /^(?:(?:(?:it is|it['’]s)\s+)?(?:(?:my|his|her)\s+)?(?:father|husband)(?:['’]s|s)? name is\s+|(?:मेरे\s+)?(?:पिता|पिताजी|पति)(?:\s*जी)?\s+का\s+नाम\s+)/i,
+    address: /^(?:(?:it is|it['’]s)\s+|my address is\s+|i (?:live|stay|reside) (?:at|in)\s+|मेरा पता\s+(?:है\s+)?)/i
+  };
   const SKIP_RE = /\b(?:don'?t know|do not know|don'?t remember|do not remember|can'?t remember|cannot remember|not sure|no idea|pata nahi|pata nahin|nahi pata|nahin pata|yaad nahi|yaad nahin|skip)\b|नहीं पता|पता नहीं|याद नहीं/gi;
   // words that may surround "I don't know" without adding any information
   const SKIP_FILLER = new Set('i we am m is are was it its that this the a an sorry no sir madam maam ji really exactly actually at all about any anything clearly properly now right yet one question time name my mera number phone place person people who where when what mujhe muje hume humein hai h hain ho tha abhi bilkul kuch um uh hmm oh well please मुझे हमें है कुछ अभी जी'.split(' '));
@@ -222,7 +264,7 @@
   // true when the thing that is "missing" is property, not a person
   function isThingMissing(text) {
     return MISSING_RE.test(text) && !PERSON_MISSING_RE.test(text) &&
-      !!(lostItems(text).kept.length || affirmedThing(text, VEHICLE_RE));
+      !!(lostItems(text).kept.length || affirmedThing(text, VEHICLE_RE) || affirmedThing(text, HI_VEHICLE_RE));
   }
 
   function findIncident(text) {
@@ -317,21 +359,21 @@
 
   function findSuspects(text) {
     const bits = [];
-    let m = text.match(COUNT_RE);
+    let m = text.match(COUNT_RE) || text.match(HI_COUNT_RE);
     if (m) bits.push(clean(m[0]));
     else {
       m = text.match(SINGLE_RE);
       if (m) bits.push(clean(m[0]));
     }
-    const clothes = unique((text.match(CLOTHES_RE) || []).map(clean));
+    const clothes = unique((text.match(CLOTHES_RE) || []).concat(text.match(HI_CLOTHES_RE) || []).map(clean));
     const clothesWords = clothes.join(' ').toLowerCase();
-    const traits = unique((text.match(TRAITS_RE) || []).map(clean)).filter((t) => !clothesWords.includes(t.toLowerCase()));
+    const traits = unique((text.match(TRAITS_RE) || []).concat(text.match(HI_TRAITS_RE) || []).map(clean)).filter((t) => !clothesWords.includes(t.toLowerCase()));
     const all = bits.concat(clothes, traits);
     return all.length ? all.join('; ') : null;
   }
 
   function findVehicle(text) {
-    const m = affirmedThing(text, VEHICLE_RE);
+    const m = affirmedThing(text, VEHICLE_RE) || affirmedThing(text, HI_VEHICLE_RE);
     const plate = text.match(PLATE_RE);
     if (!m && !plate) return null;
     const bits = [];
@@ -352,6 +394,7 @@
     };
     for (const [label, re] of ITEMS) sort(re, () => label);
     sort(OWN_VEHICLE_RE, (m) => m[1].toLowerCase());
+    sort(HI_OWN_VEHICLE_RE, (m) => HI_VEHICLES[m[1]]);
     sort(AMOUNT_RE, (m) => 'amount ₹' + (m[1] || m[2]));
     return { kept: unique(kept), denied: unique(denied) };
   }
@@ -399,7 +442,12 @@
   function findName(text) {
     const m = text.match(NAME_RE) || text.match(NAME_HI_RE);
     if (!m) return null;
-    const parts = clean(m[1]).split(' ');
+    return cutName(m[1]);
+  }
+
+  // up to three words, stopping where the sentence moves on
+  function cutName(raw) {
+    const parts = clean(raw).split(' ');
     const end = parts.findIndex((w) => NAME_STOP.has(w.toLowerCase()));
     return parts.slice(0, end < 0 ? 3 : Math.min(end, 3)).join(' ') || null;
   }
@@ -413,7 +461,7 @@
   // Main entry. opts.targeted = the field the app just asked about.
   function extract(text, opts) {
     opts = opts || {};
-    const t = clean(text);
+    const t = clean(text).normalize('NFC');
     const out = {};
     if (!t) return out;
 
@@ -423,7 +471,8 @@
     const when = findWhen(t, opts.targeted === 'when');
     if (when) out.when = when;
 
-    const where = findWhere(t);
+    // the complainant's home is not the place of the incident
+    const where = findWhere([ADDRESS_RE, ...ADDRESS_HI_RES].reduce((rest, re) => rest.replace(re, ' '), t));
     if (where) out.where = { value: where };
 
     const suspects = findSuspects(t);
@@ -438,6 +487,13 @@
     const witnesses = findWitnesses(t, opts.targeted === 'witnesses');
     if (witnesses) out.witnesses = { value: witnesses };
 
+    const relative = t.match(RELATIVE_RE);
+    if (relative) out.relative = { value: relative[1] };
+    const relativeHi = t.match(RELATIVE_HI_RE);
+    if (relativeHi) out.relative = { value: cutName(relativeHi[1]) };
+    const address = [ADDRESS_RE, ...ADDRESS_HI_RES].map((re) => t.match(re)).find(Boolean);
+    if (address) out.address = { value: clean(address[1]) };
+
     const name = findName(t);
     if (name) out.complainant = { value: name };
 
@@ -450,16 +506,17 @@
   // When the app asked about one field and the rules found nothing,
   // keep the answer exactly as spoken. Never guess.
   function fallback(key, text) {
-    const v = clean(text).replace(/[.]+$/, '');
+    let v = clean(text).normalize('NFC').replace(/[.]+$/, '');
+    if (ANSWER_LEAD[key]) v = v.replace(/।+$/, '').replace(ANSWER_LEAD[key], '').replace(/\s+(?:है|हैं)$/, '');
     if (key === 'when') return { parts: { time: v }, value: v };
     return { value: v };
   }
 
   // a skip only when the reply says nothing besides "I don't know".
-  // key = the field asked about: a plain "no" is enough to skip the phone number.
+  // key = the field asked about: a plain "no" is enough to skip an optional detail.
   function isSkip(text, key) {
     const t = clean(text).replace(/’/g, "'");
-    if (key === 'contact' && NO_NUMBER_RE.test(t)) return true;
+    if (OPTIONAL_KEYS.includes(key) && NO_NUMBER_RE.test(t)) return true;
     const rest = t.replace(SKIP_RE, ' ');
     if (rest === t) return false;
     return rest.toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(Boolean).every((w) => SKIP_FILLER.has(w));
@@ -474,7 +531,7 @@
     if (inc === 'Snatching' || inc === 'Theft') keys.push('suspects', 'lost');
     else if (inc === 'Lost property' || inc === 'Fraud / cyber') keys.push('lost');
     else if (inc === 'Assault' || inc === 'Threat') keys.push('suspects');
-    keys.push('witnesses', 'complainant', 'contact');
+    keys.push('witnesses', 'complainant', 'contact', 'relative', 'address');
     return keys;
   }
 
@@ -491,8 +548,8 @@
 
   // A reply is a "yes" only if it has at least one AGREE word and nothing
   // outside AGREE and FILLER. Anything more may be a correction.
-  const AGREE = new Set('yes yeah yep yup correct right ok okay sure fine haan han haa ha ji sahi theek thik bilkul हाँ हां जी सही ठीक बिल्कुल'.split(' '));
-  const FILLER = new Set('that thats it its is all everything this sounds please thank you hai sab है सब'.split(' '));
+  const AGREE = new Set('yes yeah yep yup correct right ok okay sure fine haan han haa ha ji sahi theek thik bilkul हाँ हां जी सही ठीक बिल्कुल बिलकुल हांजी हाँजी'.split(' '));
+  const FILLER = new Set('that thats it its is all everything this sounds please thank you hai sab है सब यह ये वह तो जानकारी'.split(' '));
   // opening words that can be dropped from the front of a correction
   const ACK = new Set('yes yeah yep yup ok okay sure haan han haa ha ji हाँ हां जी'.split(' '));
   // \p{M} keeps Devanagari vowel signs inside their word
@@ -533,5 +590,26 @@
     return { yes: false, correction: dropAck(t) };
   }
 
-  return { FIELD_ORDER, LABELS, extract, fallback, mergeWhen, timeAsSpoken, correctList, isSkip, isRejection, requiredKeys, isComplete, missingKeys, classifyReply };
+  // ---- how stored details look to a Hindi speaker. Stored values stay as they are. ----
+  const HINDI_LABELS = {
+    incident: 'घटना का प्रकार', when: 'समय', where: 'जगह', suspects: 'शामिल व्यक्ति', vehicle: 'वाहन',
+    lost: 'खोया या चोरी', witnesses: 'गवाह', complainant: 'आपका नाम', contact: 'फ़ोन नंबर',
+    relative: 'पिता या पति का नाम', address: 'आपका पता'
+  };
+  const HINDI_VALUES = {
+    Snatching: 'छीनाझपटी', Theft: 'चोरी', 'Fraud / cyber': 'धोखाधड़ी', Assault: 'मारपीट', Threat: 'धमकी',
+    'Missing person': 'लापता व्यक्ति', 'Road accident': 'सड़क दुर्घटना', 'Lost property': 'खोया सामान',
+    'None reported': 'किसी ने नहीं देखा', 'Not provided': 'नहीं बताया',
+    phone: 'फ़ोन', wallet: 'पर्स', 'gold chain': 'सोने की चेन', jewellery: 'गहने', bag: 'बैग', laptop: 'लैपटॉप',
+    watch: 'घड़ी', cash: 'नकद', 'documents or cards': 'दस्तावेज़ या कार्ड', keys: 'चाबी', bike: 'बाइक',
+    motorcycle: 'मोटरसाइकिल', scooter: 'स्कूटर', car: 'कार'
+  };
+  function localize(key, value) {
+    const known = (v) => (Object.prototype.hasOwnProperty.call(HINDI_VALUES, v) ? HINDI_VALUES[v] : v);
+    const text = String(value || '');
+    if (key === 'lost') return text.split(/,\s+/).map((v) => known(v).replace(/^amount /, 'रकम ')).join(', ');
+    return known(text).replace('time not known', 'समय पता नहीं');
+  }
+
+  return { HINDI_LABELS, localize, FIELD_ORDER, LABELS, extract, fallback, mergeWhen, timeAsSpoken, correctList, isSkip, isRejection, requiredKeys, isComplete, missingKeys, classifyReply };
 });
