@@ -3,6 +3,7 @@
   'use strict';
 
   const X = window.BayaanExtract;
+  const F = window.BayaanFIR;
   const $ = (id) => document.getElementById(id);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -19,9 +20,20 @@
         lost: 'What was taken or lost?',
         witnesses: 'Was anyone else there who saw it?',
         complainant: 'May I have your name?',
-        contact: 'What phone number can we reach you on?'
+        contact: 'What phone number can we reach you on?',
+        relative: "What is your father's or husband's name?",
+        address: 'What is your address?'
       },
       pressFinish: 'Press Finish when you have said everything.',
+      ui: {
+        details: 'Details noted', progress: (n, left) => n + ' noted' + (left ? ', ' + left + ' to go' : ''),
+        notYet: 'Not yet', heard: 'Last answer: ', listening: 'Listening… speak now.',
+        typeNow: 'Type your answer below and press Send.', typeBox: 'Or type the answer here', send: 'Send',
+        history: 'Conversation so far', app: 'Bayaan', person: 'Complainant', micAgain: 'Speak again',
+        demo: 'Demo: the complainant answers by script.',
+        silent: 'I could not hear anything. Type below, or press Speak again.',
+        blocked: 'The microphone is blocked. Type your answer below, or allow the microphone and press Speak again.'
+      },
       check: 'Is this correct?',
       checkSub: 'Look at the details. Say yes, or say what to change.',
       buttons: { yes: ['Yes, it is correct', 'Yes'], change: ['No, change something', 'No'], skip: ['I do not know', 'I do not know'] },
@@ -48,12 +60,23 @@
         lost: 'क्या चीज़ चोरी हुई या खोई?',
         witnesses: 'क्या वहाँ किसी और ने यह देखा?',
         complainant: 'आपका नाम क्या है?',
-        contact: 'आपसे किस फ़ोन नंबर पर संपर्क करें?'
+        contact: 'आपसे किस फ़ोन नंबर पर संपर्क करें?',
+        relative: 'आपके पिता या पति का नाम क्या है?',
+        address: 'आपका पता क्या है?'
       },
       readIntro: 'मैं दोबारा पढ़ता हूँ।',
       confirm: 'क्या यह सही है?',
       check: 'क्या यह सही है?',
       checkSub: 'जानकारी देखिए। हाँ कहिए, या बताइए क्या बदलना है।',
+      ui: {
+        details: 'दर्ज जानकारी', progress: (n, left) => n + ' दर्ज' + (left ? ', ' + left + ' बाकी' : ''),
+        notYet: 'अभी नहीं', heard: 'आपका जवाब: ', listening: 'सुन रहे हैं… अब बोलिए।',
+        typeNow: 'अपना जवाब नीचे लिखिए और भेजिए।', typeBox: 'या अपना जवाब यहाँ लिखिए', send: 'भेजें',
+        history: 'अब तक की बातचीत', app: 'बयान', person: 'शिकायतकर्ता', micAgain: 'फिर से बोलिए',
+        demo: 'डेमो: जवाब पहले से लिखे हैं।',
+        silent: 'कुछ सुनाई नहीं दिया। नीचे लिखिए, या फिर से बोलिए दबाइए।',
+        blocked: 'माइक बंद है। अपना जवाब नीचे लिखिए, या माइक चालू करके फिर से बोलिए दबाइए।'
+      },
       buttons: { yes: ['हाँ, सही है', 'हाँ'], change: ['नहीं, बदलना है', 'नहीं'], skip: ['पता नहीं', 'पता नहीं'] },
       whatChange: 'क्या बदलना है?',
       updated: 'बदला गया:',
@@ -67,12 +90,26 @@
     }
   };
 
+  const HINDI_DEMO = [
+    'कल रात मेरा फोन छीन लिया गया, बस स्टैंड के पास। दो लड़के बाइक पर थे।',
+    'रात साढ़े नौ बजे।',
+    'एक चाय वाले ने देखा।',
+    'मेरा नाम रमेश कुमार है।',
+    'मेरा नंबर 98765 43210 है।',
+    'मेरे पिता का नाम सुरेश कुमार है।',
+    'मैं करोल बाग में रहता हूँ।',
+    'हाँ, लेकिन वह काली बाइक थी।',
+    'हाँ।'
+  ];
+
   const DEMO_SCRIPT = [
-    'Kal raat mera phone snatch ho gaya, bus stand ke paas, do ladke bike pe the.',
-    'Around nine thirty.',
-    'A chai shop owner was there.',
+    'Yesterday my phone was snatched near the bus stand. Two men on a bike took it.',
+    'Around nine thirty at night.',
+    'A tea shop owner saw it.',
     'My name is Ramesh Kumar.',
     'My number is 98765 43210.',
+    "My father's name is Suresh Kumar.",
+    'I live at 12 Park Street, Karol Bagh.',
     'Yes, but it was a black bike.',
     'Yes.'
   ];
@@ -90,8 +127,14 @@
     lastClip: null, // audio of the answer just heard
     finishing: false, // Finish was pressed in a record-only session
     pressed: null, // answer given with a button instead of by voice
-    officer: null
+    officer: null,
+    receivedAt: null, // when this statement started
+    entry: {} // what the officer types for this FIR
   };
+  // station and officer details stay for the next complaint; nothing is saved to disk
+  const STATION_KEYS = ['district', 'station', 'officerName', 'officerRank', 'officerNumber'];
+  const station = {};
+  const entry = () => Object.assign({}, S.entry, station);
 
   let waiter = null; // resolves with the next thing the complainant says
   let queued = null; // a typed answer sent before the app finished asking
@@ -102,7 +145,20 @@
   const FINISH = Symbol('finish');
   const SORTED_LANG_RE = /^(en|hi)/; // languages the rules can sort into fields
 
-  const tt = () => (S.lang.startsWith('hi') ? T.hi : T.en);
+  const hindi = () => S.lang.startsWith('hi');
+  const tt = () => (hindi() ? T.hi : T.en);
+  // how a detail is named and shown to the complainant
+  const labelFor = (key) => (hindi() ? X.HINDI_LABELS[key] : X.LABELS[key]);
+  const shownValue = (key, value) => (hindi() ? X.localize(key, value) : value);
+  function useLanguageOnScreen() {
+    const words = tt().ui;
+    $('typeBox').placeholder = words.typeBox;
+    $('sendBtn').textContent = words.send;
+    $('historyTitle').textContent = words.history;
+    $('micAgain').textContent = words.micAgain;
+    $('talk').lang = hindi() ? 'hi' : 'en';
+    $('fieldsCard').lang = hindi() && document.body.dataset.screen === 'statement' ? 'hi' : 'en';
+  }
   const cancelled = (token) => token !== S.run;
 
   // ---------- small helpers ----------
@@ -127,8 +183,9 @@
   // one screen per stage: start, statement or review
   function showScreen(name) {
     document.body.dataset.screen = name;
+    if (name === 'review') fillForm();
     $('resetBtn').textContent = name === 'review' ? 'New complaint' : 'Start over';
-    $('fields-h').textContent = name === 'review' ? 'Report draft' : 'Details noted';
+    $('fields-h').textContent = name === 'review' ? 'From the complainant' : tt().ui.details;
     render();
     window.scrollTo(0, 0);
   }
@@ -143,7 +200,7 @@
     const div = document.createElement('div');
     div.className = 'bubble ' + who;
     const small = document.createElement('small');
-    small.textContent = who === 'app' ? 'Bayaan' : 'Complainant';
+    small.textContent = who === 'app' ? tt().ui.app : tt().ui.person;
     const p = document.createElement('div');
     p.textContent = text;
     div.append(small, p);
@@ -267,19 +324,19 @@
       if (S.finishing) return deliver(FINISH, true);
       if (error === 'not-allowed' || error === 'service-not-allowed') {
         S.mode = 'typed';
-        setStatus('The microphone is blocked. Type your answer below, or allow the microphone and press Speak again.');
+        setStatus(tt().ui.blocked);
         $('micAgain').hidden = false;
       } else if (tries < 1) {
         bubble('app', tt().noHear);
         listen(tries + 1);
       } else {
-        setStatus('I could not hear anything. Type below, or press Speak again.');
+        setStatus(tt().ui.silent);
         $('micAgain').hidden = false;
       }
     };
     try {
       rec.start();
-      setStatus('Listening… speak now.', true);
+      setStatus(tt().ui.listening, true);
       $('micAgain').hidden = true;
     } catch (e) {
       listening = false;
@@ -310,12 +367,12 @@
       }
       waiter = resolve;
       if (S.mode === 'demo') {
-        setStatus('Demo: the complainant answers by script.');
+        setStatus(tt().ui.demo);
         setTimeout(() => deliver(S.script.shift() || 'Yes.'), 1400);
       } else if (S.mode === 'mic') {
         listen(0);
       } else {
-        setStatus('Type your answer below and press Send.');
+        setStatus(tt().ui.typeNow);
         $('typeBox').focus();
       }
     });
@@ -332,7 +389,7 @@
     const said = button ? 'Button pressed: ' + button : text;
     S.utterances.push({ text: said, clip: S.lastClip });
     bubble('you', said);
-    $('heard').textContent = 'Last answer: ' + said;
+    $('heard').textContent = tt().ui.heard + said;
     $('heard').hidden = false;
     renderReport();
     return text;
@@ -350,7 +407,7 @@
       if (value === old) return;
       if (value) S.fields[key] = { value, status: 'check', clip, source: 'voice' };
       else delete S.fields[key];
-      notes.push(X.LABELS[key] + ' — ' + (value || tt().removed));
+      notes.push(labelFor(key) + ' — ' + (value ? shownValue(key, value) : tt().removed));
     });
     return notes;
   }
@@ -366,7 +423,7 @@
       if (!replace && !asked && old && old.value === value) return null;
     }
     S.fields[key] = { value, parts, status: 'check', clip: clip || (old && old.clip) || null, source: 'voice' };
-    return X.LABELS[key] + ' — ' + value;
+    return labelFor(key) + ' — ' + shownValue(key, value);
   }
 
   // sort one answer into the fields; returns notes about what changed
@@ -386,8 +443,10 @@
     }
     const found = X.extract(text, { targeted: opts.targeted });
     if (opts.targeted && !found[opts.targeted]) found[opts.targeted] = X.fallback(opts.targeted, text);
-    // an answer to the phone number question fills nothing else
-    if (opts.targeted === 'contact') Object.keys(found).forEach((k) => { if (k !== 'contact') delete found[k]; });
+    // an answer to a personal-detail question fills nothing else
+    if (['contact', 'relative', 'address'].includes(opts.targeted)) {
+      Object.keys(found).forEach((k) => { if (k !== opts.targeted) delete found[k]; });
+    }
     if (opts.replace) notes = correctLists(text, found, clip, opts.rejected);
 
     Object.keys(found).forEach((key) => {
@@ -416,7 +475,9 @@
     const bits = [];
     X.FIELD_ORDER.forEach((k) => {
       const f = S.fields[k];
-      if (f && f.value && f.status !== 'skipped') bits.push(X.LABELS[k].replace(' (suggested)', '') + ': ' + f.value.replace(/[.\s]+$/, '') + '.');
+      if (f && f.value && f.status !== 'skipped') {
+        bits.push(labelFor(k).replace(' (suggested)', '') + ': ' + shownValue(k, f.value).replace(/[.।\s]+$/, '') + (hindi() ? '।' : '.'));
+      }
     });
     return bits.length ? bits.join(' ') : tt().noRead;
   }
@@ -459,7 +520,7 @@
       let guard = 0;
       let timeAsks = 0;
       let missing = X.missingKeys(S.fields);
-      while (missing.length && guard++ < 12) {
+      while (missing.length && guard++ < 14) {
         const key = missing[0];
         const q = key === 'when' && S.fields.when && S.fields.when.parts && S.fields.when.parts.day ? L.q.whenTime : L.q[key];
         S.asking = key;
@@ -499,7 +560,7 @@
           if (willListen) await say(L.noMatch, token);
           continue;
         }
-        const changed = L.updated + ' ' + notes.join('; ') + '.';
+        const changed = L.updated + ' ' + notes.join('; ') + (hindi() ? '।' : '.');
         await say(changed + (willListen ? ' ' + L.allOk : ''), token,
           willListen ? L.allOk : changed, willListen ? changed : '');
       }
@@ -540,13 +601,15 @@
       const st = statusFor(key, required.includes(key) && !X.isComplete(key, f));
       const row = document.createElement('div');
       const review = document.body.dataset.screen === 'review';
+      const theirs = !review && hindi(); // show Hindi to a Hindi speaker; the officer sees what is stored
+      const text = f ? (theirs ? X.localize(key, f.value) : f.value) : '';
       // while speaking, optional details stay out of the way until heard
       const quiet = !f && !required.includes(key);
       row.className = 'field ' + st.cls + (S.asking === key ? ' asking' : '') + (quiet ? ' quiet' : '');
       row.innerHTML =
         '<span class="dot ' + st.cls + '" aria-hidden="true"></span>' +
-        '<div class="inner"><label class="name" for="f-' + key + '">' + esc(X.LABELS[key]) + '</label>' +
-        '<input type="text" id="f-' + key + '" data-key="' + key + '" value="' + esc(f ? f.value : '') + '" placeholder="' + (review ? 'Not recorded' : 'Not yet') + '"' +
+        '<div class="inner"><label class="name" for="f-' + key + '">' + esc(theirs ? X.HINDI_LABELS[key] : X.LABELS[key]) + '</label>' +
+        '<input type="text" id="f-' + key + '" data-key="' + key + '" value="' + esc(text) + '" placeholder="' + (review ? 'Not recorded' : tt().ui.notYet) + '"' +
         (review ? '' : ' readonly tabindex="-1"') + '></div>' +
         (f && f.clip && f.clip.url ? '<button class="play" data-play="' + key + '" title="Play what was said" aria-label="Play audio for ' + esc(X.LABELS[key]) + '">▶</button>' : '<span></span>') +
         '<div class="why">' + esc(st.why) + '</div>';
@@ -555,32 +618,83 @@
     if (active) { const el = box.querySelector('[data-key="' + active + '"]'); if (el) el.focus(); }
     const noted = X.FIELD_ORDER.filter((k) => S.fields[k] && S.fields[k].value).length;
     const toGo = X.missingKeys(S.fields).length;
-    $('progress').textContent = noted + ' noted' + (toGo ? ', ' + toGo + ' to go' : '');
+    $('progress').textContent = document.body.dataset.screen === 'review' ? T.en.ui.progress(noted, toGo) : tt().ui.progress(noted, toGo);
     renderReport();
   }
 
   function renderReport() {
-    const rows = X.FIELD_ORDER.map((k) => {
-      const f = S.fields[k];
-      const v = f && f.value ? esc(f.value) : '<span class="blank">not recorded</span>';
-      const flag = f && f.status !== 'ok' && f.value ? ' <span class="flag">(not confirmed)</span>' : '';
-      return '<tr><td>' + esc(X.LABELS[k]) + '</td><td>' + v + flag + '</td></tr>';
-    }).join('');
     const words = S.utterances.length
       ? '<ol class="words">' + S.utterances.map((u, i) =>
-          '<li>' + esc(u.text) + (u.clip && u.clip.url ? ' <button class="play" data-clip="' + i + '" aria-label="Play recording ' + (i + 1) + '">▶</button>' : '') + '</li>').join('') + '</ol>'
+          '<li>' + esc(u.text) + (u.clip && u.clip.url ? ' <button type="button" class="play" data-clip="' + i + '" aria-label="Play recording ' + (i + 1) + '">▶</button>' : '') + '</li>').join('') + '</ol>'
       : '<p class="blank">Nothing recorded yet.</p>';
-    const stamp = S.officer
-      ? '<div class="stamp">Reviewed and confirmed by ' + esc(S.officer.name || 'officer') + '<span>' + esc(S.officer.time) + '</span></div>'
-      : '';
-    $('report').innerHTML =
-      '<h3>First information: draft for officer review</h3>' +
-      '<p class="sub">Demo, not a real police record</p>' +
-      '<table>' + rows + '<tr><td>Legal sections</td><td class="blank">To be decided by the officer</td></tr></table>' +
-      stamp + // above the long word list, so it is seen at once
-      '<p class="words"><strong>Complainant\'s own words, in order</strong></p>' + words;
     $('words').innerHTML = words;
-    $('stamp').innerHTML = stamp;
+    $('report').innerHTML = F.render({
+      fields: S.fields, utterances: S.utterances, receivedAt: S.receivedAt, entry: entry(), reviewed: S.officer
+    });
+    const gaps = F.missing(entry());
+    $('missing').textContent = gaps.length ? 'Still empty: ' + gaps.map((g) => g.label).join(', ') + '.' : '';
+    renderPropertyInputs();
+    renderSuggestion();
+  }
+
+  // one value box for each property row; rebuilt only when the rows change
+  function renderPropertyInputs() {
+    const value = (key) => (S.fields[key] && S.fields[key].status !== 'skipped' ? S.fields[key].value : '');
+    const said = F.statement(S.utterances).join(' ');
+    const rows = F.properties(value('lost'), value('vehicle'), said).rows;
+    const box = $('propValues');
+    const shape = rows.map((r) => r.type + '=' + r.value).join('|');
+    if (box.dataset.shape === shape) return;
+    box.dataset.shape = shape;
+    box.innerHTML = rows.map((r) => {
+      const typed = S.entry['value:' + r.type];
+      return '<label>Value of ' + esc(r.type.toLowerCase()) + ' (Rs)<input type="number" min="0" data-fir="value:' + esc(r.type) +
+        '" value="' + esc(typed !== undefined ? typed : r.value) + '"></label>';
+    }).join('');
+  }
+
+  // offer the date and time worked out from the spoken words; the officer decides
+  function spokenWhen() {
+    if (!S.fields.when || !S.receivedAt) return null;
+    const s = F.suggestWhen(S.fields.when.value, S.receivedAt);
+    const used = (!s.date || S.entry.dateFrom === s.date) && (!s.time || S.entry.timeFrom === s.time);
+    return used ? null : s;
+  }
+  function renderSuggestion() {
+    const s = spokenWhen();
+    $('suggestBtn').hidden = !s;
+    if (s) {
+      $('suggestBtn').textContent = 'Use from "' + S.fields.when.value + '": ' +
+        [s.date && 'date ' + F.showDate(s.date), s.time && 'time ' + s.time].filter(Boolean).join(', ');
+    }
+  }
+
+  function fillForm() {
+    const values = entry();
+    document.querySelectorAll('#firForm [data-fir]').forEach((el) => {
+      const v = values[el.dataset.fir];
+      if (v !== undefined) el.value = v;
+      else if (el.tagName === 'SELECT') el.selectedIndex = 0;
+      else if (!el.dataset.fir.startsWith('value:')) el.value = '';
+    });
+  }
+
+  // any change after the officer's confirmation removes it
+  function dropConfirmation() {
+    if (!S.officer) return;
+    S.officer = null;
+    $('confirmBtn').disabled = false;
+    setStatus('The draft changed after it was confirmed. The officer must confirm it again.');
+  }
+
+  function printDraft(asPdf) {
+    const title = document.title;
+    if (asPdf) { // the browser suggests the page title as the file name
+      const name = S.fields.complainant && S.fields.complainant.value;
+      document.title = F.fileName(name, S.receivedAt || new Date());
+      window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    }
+    window.print();
   }
 
   function playClip(clip) {
@@ -608,7 +722,9 @@
     document.body.dataset.mode = 'idle';
     $('heard').hidden = true;
     $('reviewNote').textContent = '';
-    $('officerName').value = '';
+    S.receivedAt = null;
+    S.entry = {};
+    $('propValues').dataset.shape = '-';
     offer('');
     $('log').innerHTML = '';
     $('confirmBtn').disabled = true;
@@ -629,19 +745,16 @@
     reset(true);
     S.mode = mode;
     document.body.dataset.mode = mode;
+    S.receivedAt = new Date();
     $('startBtn').disabled = true;
     $('demoBtn').disabled = true;
-    if (mode === 'demo') {
-      S.script = DEMO_SCRIPT.slice();
-      // the script is Hindi-English, whatever language was picked
-      $('lang').value = 'en-IN';
-      $('lang').dispatchEvent(new Event('change'));
-    }
+    if (mode === 'demo') S.script = (hindi() ? HINDI_DEMO : DEMO_SCRIPT).slice();
     $('lang').disabled = true; // one language for the whole session
     const words = tt().buttons;
     Object.keys(words).forEach((k) => { $(k + 'Btn').textContent = words[k][0]; });
     showStep(1);
     showScreen('statement');
+    useLanguageOnScreen();
     session();
   }
 
@@ -685,8 +798,14 @@
     else setStatus('Press Start first, then answer here.');
   });
 
+  document.querySelectorAll('.langs button').forEach((b) => b.addEventListener('click', () => {
+    $('lang').value = b.dataset.lang;
+    $('lang').dispatchEvent(new Event('change'));
+  }));
+
   $('lang').addEventListener('change', () => {
     S.lang = $('lang').value;
+    document.querySelectorAll('.langs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === S.lang)));
     const hint = $('langHint');
     hint.textContent = SORTED_LANG_RE.test(S.lang)
       ? ''
@@ -699,11 +818,7 @@
     const v = e.target.value;
     if (!v) delete S.fields[key];
     else S.fields[key] = Object.assign({}, S.fields[key], { value: v, status: 'ok', source: 'officer', parts: key === 'when' ? { time: v } : undefined });
-    if (S.officer) { // the officer's confirmation covered the old text only
-      S.officer = null;
-      $('confirmBtn').disabled = false;
-      setStatus('The report changed after it was confirmed. The officer must confirm it again.');
-    }
+    dropConfirmation(); // the officer's confirmation covered the old text only
     renderReport();
     const row = e.target.closest('.field');
     row.className = 'field ' + (v ? 'ok' : 'missing');
@@ -719,13 +834,33 @@
     if (i != null) playClip(S.utterances[Number(i)] && S.utterances[Number(i)].clip);
   });
 
+  $('firForm').addEventListener('submit', (e) => e.preventDefault());
+  $('firForm').addEventListener('input', (e) => {
+    const key = e.target.dataset && e.target.dataset.fir;
+    if (!key) return;
+    (STATION_KEYS.includes(key) ? station : S.entry)[key] = e.target.value;
+    dropConfirmation();
+    renderReport();
+  });
+  $('suggestBtn').addEventListener('click', () => {
+    const s = spokenWhen();
+    if (!s) return;
+    if (s.date) S.entry.dateFrom = s.date;
+    if (s.time) S.entry.timeFrom = s.time;
+    fillForm();
+    dropConfirmation();
+    renderReport();
+  });
   $('confirmBtn').addEventListener('click', () => {
-    S.officer = { name: $('officerName').value.trim(), time: new Date().toLocaleString() };
+    const gaps = F.missing(entry());
+    if (gaps.length && !window.confirm('Still empty: ' + gaps.map((g) => g.label).join(', ') + '. Confirm the draft anyway?')) return;
+    S.officer = { name: (station.officerName || '').trim(), time: new Date().toLocaleString('en-IN') };
     $('confirmBtn').disabled = true;
     renderReport();
-    setStatus('Confirmed by the officer. You can print the report.');
+    setStatus('Draft confirmed by the officer. You can print it or save it as a PDF.');
   });
-  $('printBtn').addEventListener('click', () => window.print());
+  $('printBtn').addEventListener('click', () => printDraft(false));
+  $('pdfBtn').addEventListener('click', () => printDraft(true));
 
   // start screen
   if (!SR) {

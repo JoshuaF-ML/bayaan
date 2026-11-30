@@ -44,18 +44,14 @@
       </div>
 
       <div class="settings">
-        <label for="lang">Language of the complainant</label>
-        <select id="lang">
+        <span class="settings-title" id="lang-h">Language of the complainant</span>
+        <div class="langs" role="group" aria-labelledby="lang-h">
+          <button type="button" data-lang="en-IN" aria-pressed="true">English</button>
+          <button type="button" data-lang="hi-IN" aria-pressed="false" lang="hi">हिन्दी</button>
+        </div>
+        <select id="lang" hidden>
           <option value="en-IN">English (India)</option>
           <option value="hi-IN">हिन्दी (Hindi)</option>
-          <option value="ta-IN">தமிழ் (Tamil)</option>
-          <option value="te-IN">తెలుగు (Telugu)</option>
-          <option value="bn-IN">বাংলা (Bengali)</option>
-          <option value="mr-IN">मराठी (Marathi)</option>
-          <option value="gu-IN">ગુજરાતી (Gujarati)</option>
-          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
-          <option value="ml-IN">മലയാളം (Malayalam)</option>
-          <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
         </select>
         <p class="hint" id="langHint"></p>
         <label class="check"><input type="checkbox" id="voiceOut" checked> Read the questions aloud</label>
@@ -93,11 +89,11 @@
       <form id="typeForm" class="type">
         <label for="typeBox" class="sr">Type instead</label>
         <input id="typeBox" type="text" placeholder="Or type the answer here" autocomplete="off">
-        <button type="submit">Send</button>
+        <button type="submit" id="sendBtn">Send</button>
       </form>
 
       <details class="history">
-        <summary>Conversation so far</summary>
+        <summary id="historyTitle">Conversation so far</summary>
         <div id="log" class="log" aria-live="polite"></div>
       </details>
     </section>
@@ -113,24 +109,100 @@
       <p class="hint">The app suggests a kind of incident. Legal sections are decided by the officer.</p>
     </section>
 
-    <!-- officer review -->
-    <section class="panel signoff" id="reportCard" aria-labelledby="report-h">
-      <div class="panel-head"><h2 id="report-h">Statement as heard</h2></div>
-      <div id="words"></div>
-      <div id="stamp"></div>
-      <div class="sign">
-        <label for="officerName">Officer name</label>
-        <input id="officerName" type="text" autocomplete="off">
-        <button type="button" id="confirmBtn" class="primary big" disabled>Confirm report</button>
-        <button type="button" id="printBtn">Print</button>
-      </div>
+    <!-- officer review: what the officer adds -->
+    <section class="panel officer" id="reportCard" aria-labelledby="report-h">
+      <div class="panel-head"><h2 id="report-h">Complete the FIR</h2></div>
+      <form id="firForm">
+        <details open>
+          <summary>1. Station and officer</summary>
+          <div class="inputs">
+            <label>District<input type="text" data-fir="district" autocomplete="off"></label>
+            <label>Police station<input type="text" data-fir="station" autocomplete="off"></label>
+            <label>Officer name<input type="text" data-fir="officerName" autocomplete="off"></label>
+            <label>Rank<input type="text" data-fir="officerRank" autocomplete="off"></label>
+            <label>Officer number<input type="text" data-fir="officerNumber" autocomplete="off"></label>
+            <label>General Diary entry no.<input type="text" data-fir="gdNumber" autocomplete="off"></label>
+            <label>General Diary time<input type="time" data-fir="gdTime" autocomplete="off"></label>
+            <label>Type of information<select data-fir="infoType"><option>Oral</option><option>Written</option></select></label>
+          </div>
+        </details>
+        <details open>
+          <summary>2. Offence, date and place</summary>
+          <div class="inputs">
+            <div class="acts"><span>Acts</span><span>Sections</span><input type="text" data-fir="act1" aria-label="Act 1" autocomplete="off"><input type="text" data-fir="section1" aria-label="Sections 1" autocomplete="off"><input type="text" data-fir="act2" aria-label="Act 2" autocomplete="off"><input type="text" data-fir="section2" aria-label="Sections 2" autocomplete="off"><input type="text" data-fir="act3" aria-label="Act 3" autocomplete="off"><input type="text" data-fir="section3" aria-label="Sections 3" autocomplete="off"></div>
+            <button type="button" id="suggestBtn" class="wide" hidden></button>
+            <label>Date from<input type="date" data-fir="dateFrom" autocomplete="off"></label>
+            <label>Date to<input type="date" data-fir="dateTo" autocomplete="off"></label>
+            <label>Time from<input type="time" data-fir="timeFrom" autocomplete="off"></label>
+            <label>Time to<input type="time" data-fir="timeTo" autocomplete="off"></label>
+            <label>Time period<input type="text" data-fir="timePeriod" autocomplete="off"></label>
+            <label>Direction and distance from station<input type="text" data-fir="distance" autocomplete="off"></label>
+            <label>Beat no.<input type="text" data-fir="beat" autocomplete="off"></label>
+            <label>Other police station, if outside limits<input type="text" data-fir="otherStation" autocomplete="off"></label>
+            <label>Its district and state<input type="text" data-fir="otherDistrict" autocomplete="off"></label>
+            <label class="wide">Reason for delay in reporting<textarea data-fir="delay" rows="2"></textarea></label>
+          </div>
+        </details>
+        <details>
+          <summary>3. Complainant</summary>
+          <div class="inputs">
+            <label>Date or year of birth<input type="text" data-fir="birth" autocomplete="off"></label>
+            <label>Nationality<input type="text" data-fir="nationality" autocomplete="off"></label>
+            <label>UID no.<input type="text" data-fir="uid" autocomplete="off"></label>
+            <label>Occupation<input type="text" data-fir="occupation" autocomplete="off"></label>
+            <label>ID type<input type="text" data-fir="idType" autocomplete="off"></label>
+            <label>ID number<input type="text" data-fir="idNumber" autocomplete="off"></label>
+            <label>Passport no.<input type="text" data-fir="passport" autocomplete="off"></label>
+            <label>Passport date of issue<input type="date" data-fir="passportDate" autocomplete="off"></label>
+            <label>Passport place of issue<input type="text" data-fir="passportPlace" autocomplete="off"></label>
+            <label class="wide">Permanent address<input type="text" data-fir="permanentAddress" autocomplete="off"></label>
+          </div>
+        </details>
+        <details>
+          <summary>4. Accused and property</summary>
+          <div class="inputs">
+            <label>Accused name, if known<input type="text" data-fir="accusedName" autocomplete="off"></label>
+            <label>Alias<input type="text" data-fir="accusedAlias" autocomplete="off"></label>
+            <label>Relative's name<input type="text" data-fir="accusedRelative" autocomplete="off"></label>
+            <label>Accused present address<input type="text" data-fir="accusedAddress" autocomplete="off"></label>
+            <div id="propValues" class="wide inputs"></div>
+            <label>Inquest or U.D. case no.<input type="text" data-fir="inquest" autocomplete="off"></label>
+          </div>
+        </details>
+        <details>
+          <summary>5. Action taken</summary>
+          <div class="inputs">
+            <label class="wide">Action<select data-fir="action"><option value="">Not selected</option><option value="registered">Registered the case and took up the investigation</option><option value="directed">Directed an investigating officer</option><option value="refused">Refused investigation</option><option value="transferred">Transferred to another police station</option></select></label>
+            <label>Investigating officer<input type="text" data-fir="ioName" autocomplete="off"></label>
+            <label>I.O. rank<input type="text" data-fir="ioRank" autocomplete="off"></label>
+            <label>I.O. number<input type="text" data-fir="ioNumber" autocomplete="off"></label>
+            <label>Reason for refusal<input type="text" data-fir="refusedReason" autocomplete="off"></label>
+            <label>Transferred to P.S.<input type="text" data-fir="transferStation" autocomplete="off"></label>
+            <label>Transfer district<input type="text" data-fir="transferDistrict" autocomplete="off"></label>
+          </div>
+        </details>
+        <details>
+          <summary>Statement as heard, with audio</summary>
+          <div id="words"></div>
+        </details>
+      </form>
     </section>
 
-    <!-- printed page only -->
-    <article id="report" class="paper"></article>
+    <!-- officer review: the draft as it will print -->
+    <section class="panel preview" id="previewCard" aria-label="FIR draft preview">
+      <div class="toolbar">
+        <button type="button" id="confirmBtn" class="primary" disabled>Confirm draft</button>
+        <button type="button" id="printBtn">Print</button>
+        <button type="button" id="pdfBtn">Save as PDF</button>
+        <p id="missing"></p>
+        <p class="hint">To save a PDF, choose "Save as PDF" as the printer in the window that opens.</p>
+      </div>
+      <div class="paper-scroll"><article id="report" class="paper fir"></article></div>
+    </section>
   </main>
 
   <script src="extract.js"></script>
+  <script src="fir.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
